@@ -1,0 +1,92 @@
+# Baseline evidence: the "before" (stage 1, plan #6)
+
+This folder holds the "before" measurement of the quotation platform, taken on Kristiano's Mac
+on 2026-12-31 before any code change. It is **stage 1** of the three measurement stages: the base
+commit, with the standard load and the default partner profiles.
+
+- Commit measured: `cbc3c1ee7f595d066d44fa2825c019c74da8bc6d` (base commit), working tree clean before the run ([pre-measurement-state.txt](pre-measurement-state.txt)).
+- Command: `make down && make reproduce` with the default load (10 baseline requests, 1 in flight; then 200 requests, 50 in flight; 5 distinct quotes). No partner profile, `cmd/partner-mock`, `cmd/loadgen` or other code was changed.
+- Run: started 2026-12-31 12:15:15 and finished 12:17:10 America/Sao_Paulo (UTC-3), exit code 0 ([run-times.txt](run-times.txt)).
+- Environment: see [environment.md](environment.md).
+
+## Results from the loadgen (client-side)
+
+Source: [make-down-and-reproduce-before.txt](make-down-and-reproduce-before.txt), the complete output saved with `tee`.
+
+| Phase | Requests | In flight | Window (UTC) | Success | p50 | p95 | p99 | max | Throughput | Failures |
+|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 10 | 1 | 15:16:26 to 15:16:45 | 5 of 10 (50%) | 1.90s | 2.04s | 2.04s | 2.04s | 0.5 req/s in 18.84s | HTTP 502 from partner-flaky: 5 |
+| load | 200 | 50 | 15:16:45 to 15:17:10 | 120 of 200 (60%) | 6.11s | 8.01s | 8.03s | 8.06s | 8.0 req/s in 24.90s | HTTP 502 from partner-flaky: 80 |
+
+Comparison printed by the loadgen: p95 2.04s -> 8.01s (3.9x), max 2.04s -> 8.06s (3.9x), success 50% -> 60%, throughput 0.5 -> 8.0 req/s.
+
+How to read it:
+
+- The baseline is already slow with one request at a time (p50 1.90s): it is the sum of the three partners called in series.
+- Under load the p95 goes from 2.04s to 8.01s. The failure rate comes from partner-flaky, which fails the same way with or without load; the difference between 50% and 60% comes from the small baseline sample (10 requests).
+- All failures are `HTTP 502 from partner-flaky`: one failing partner fails the whole quote, because there is no fallback.
+
+### Official "today" values for the non-functional requirements
+
+- The official "today" values for latency and success come from the **load phase** (200 requests, 50 in flight) of the loadgen output: **p95 8.01s, p99 8.03s, success 120 of 200 (60%)**, throughput 8.0 req/s.
+- The "today" value for the requirement about calls avoided by an open circuit breaker **does not exist in the baseline**: the base code has no circuit breaker, so no call is short-circuited. It is declared as not existing here.
+
+## Prometheus: p95 of POST /quotes (server-side)
+
+Captured through the Prometheus HTTP API at 2026-12-31 12:17, with the stack still up and before any `make down`.
+
+![p95 of POST /quotes, baseline](prometheus-p95-post-quotes.png)
+
+- PromQL: `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route="/quotes",http_request_method="POST"}[5m])))`
+- Window: 2026-12-31 12:15:30 to 12:19:00 America/Sao_Paulo (15:15:30 to 15:19:00 UTC), step 5s, range `[5m]`.
+- Data: [prometheus-p95-post-quotes.json](prometheus-p95-post-quotes.json). After the run the series settles at about 9.70s (last point 9.7026s).
+- p50 and p99, same window: [prometheus-p50-p95-p99-post-quotes.png](prometheus-p50-p95-p99-post-quotes.png), data in [prometheus-p50-post-quotes.json](prometheus-p50-post-quotes.json) (settles at about 5.28s) and [prometheus-p99-post-quotes.json](prometheus-p99-post-quotes.json) (settles at about 9.94s).
+- All queries, including the complementary runbook queries per partner, are listed in [prometheus-queries.txt](prometheus-queries.txt).
+
+Declarations:
+
+- The Prometheus chart with `[5m]` **includes the 10 baseline requests** together with the 200 load requests.
+- Prometheus measures **server-side**; the loadgen measures **client-side**. The Prometheus values are histogram interpolations over the `[5m]` range, so they differ from the loadgen percentiles. The official values are the loadgen ones above.
+- No Prometheus UI screenshot was taken: the evidence is the API export plus the chart rendered from it, with the query and the window in the chart itself. A UI screenshot can be added later if wanted.
+
+## Jaeger: traces of POST /quotes
+
+Exported through the Jaeger HTTP API (service `quotation-api`, operation `POST /quotes`, lookback 1h, limit 1000) while the stack was up: [jaeger-traces-post-quotes.json](jaeger-traces-post-quotes.json), 210 traces (10 baseline + 200 load). Full analysis: [jaeger-traces-summary.txt](jaeger-traces-summary.txt).
+
+- **Longest trace** `9387c1c9fb83dcea0743dfc2265aa95c` ([jaeger-trace-longest.json](jaeger-trace-longest.json)), load phase, server span 8055.100 ms, status 200:
+  - `POST /quotes` (server): 0.000 to 8055.100 ms
+  - `HTTP POST` -> partner-slow: 0.112 to 1703.073 ms
+  - `HTTP POST` -> partner-flaky: 1703.217 to 1905.268 ms
+  - `HTTP POST` -> partner-degrading: 1905.390 to 8054.986 ms
+  - Each partner call starts after the previous one ends (gaps of 0.144 ms and 0.122 ms), with no overlap: the calls are sequential and the quote latency is their sum. The same holds for all 125 four-span traces.
+- **Trace with error=true** `61f95136f7e355fa37e627fb47e34e87` ([jaeger-trace-error-partner-flaky.json](jaeger-trace-error-partner-flaky.json)), baseline phase, 3 spans:
+  - `POST /quotes` (server): 0.000 to 1693.526 ms, status 502, error=true
+  - `HTTP POST` -> partner-slow: 0.087 to 1531.203 ms, status 200
+  - `HTTP POST` -> partner-flaky: 1531.247 to 1693.466 ms, status 503, error=true
+  - There is no partner-degrading span: the request was aborted at partner-flaky. All 85 three-span traces have this shape.
+- No Jaeger UI screenshot was taken; the JSON exports are the source. UI screenshots can be added later if wanted.
+
+## Checks of the base commit
+
+| Check | Result | File |
+|---|---|---|
+| `make smoke` | PASS (exit 0) | [make-smoke.txt](make-smoke.txt) |
+| `make test` | all packages ok (exit 0) | [make-test.txt](make-test.txt) |
+| `make ps` after the run | eight services up; quotation-api, the three partners and redis healthy | [make-ps.txt](make-ps.txt) |
+| `POST /quotes` (after the measurement and the exports) | HTTP 200 in 1.961301s | [post-quotes-check.txt](post-quotes-check.txt) |
+
+Smoke numbers at the base commit: 3 consecutive failures opens on request 9; 5 consecutive failures on request 42; 50% failures over a window of 10 on request 10; 60% failures over a window of 20 on request 55; burst of 9 consecutive failures at sequences 49-57.
+
+## Files
+
+| File | Content |
+|---|---|
+| make-down-and-reproduce-before.txt | Complete raw output of `make down && make reproduce` |
+| run-times.txt | Start and end time of the run and exit code |
+| pre-measurement-state.txt | Commit and clean working tree before the measurement |
+| environment.md, environment-raw.txt | Machine, tool versions, images, commit and times |
+| make-smoke.txt, make-test.txt | Smoke and test output at the base commit |
+| make-ps.txt, post-quotes-check.txt | Services after the run and a `POST /quotes` call |
+| docker-compose-images.txt | `docker compose images` |
+| prometheus-*.json, prometheus-*.png, prometheus-queries.txt | Prometheus exports, charts, queries and window |
+| jaeger-traces-post-quotes.json, jaeger-trace-longest.json, jaeger-trace-error-partner-flaky.json, jaeger-traces-summary.txt | Jaeger exports and analysis |

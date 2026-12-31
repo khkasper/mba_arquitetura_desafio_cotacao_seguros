@@ -1,0 +1,9 @@
+CONTAINER                   REPOSITORY                                                  TAG                 PLATFORM            IMAGE ID            SIZE                CREATED
+cotacao-jaeger              jaegertracing/all-in-one                                    1.65.0              linux/arm64         12fa17a231ab        34.7MB              24 months ago
+cotacao-otel-collector      otel/opentelemetry-collector-contrib                        0.116.1             linux/arm64         d0ebf65280da        68.2MB              2 years ago
+cotacao-partner-degrading   mba_arquitetura_desafio_cotacao_seguros-partner-degrading   latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-partner-flaky       mba_arquitetura_desafio_cotacao_seguros-partner-flaky       latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-partner-slow        mba_arquitetura_desafio_cotacao_seguros-partner-slow        latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-prometheus          prom/prometheus                                             v3.1.0              linux/arm64/v8      6559acbd5d77        111MB               24 months ago
+cotacao-quotation-api       mba_arquitetura_desafio_cotacao_seguros-quotation-api       latest              linux/arm64         4b8658d23a76        14.6MB              About a minute ago
+cotacao-redis               redis                                                       7-alpine            linux/arm64/v8      7f7d30b7fdd0        16.9MB              7 weeks ago

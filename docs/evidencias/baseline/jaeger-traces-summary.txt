@@ -1,0 +1,67 @@
+Jaeger trace analysis - baseline (stage 1, 'before')
+====================================================
+
+Export command (Jaeger HTTP API, run on Kristiano's Mac at 2026-12-31 12:17 America/Sao_Paulo,
+with the stack up, before any make down):
+
+  curl -s -G 'http://localhost:16686/api/traces' \
+    --data-urlencode 'service=quotation-api' \
+    --data-urlencode 'operation=POST /quotes' \
+    --data-urlencode 'lookback=1h' \
+    --data-urlencode 'start=<run window start, microseconds>' \
+    --data-urlencode 'end=<shortly after the run, microseconds>' \
+    --data-urlencode 'limit=1000' -o jaeger-traces-post-quotes.json
+
+Traces exported: 210 (the loadgen sent 10 baseline + 200 load = 210 requests).
+  traces with 4 spans (server + 3 partner calls): 125
+  traces with 3 spans (server + 2 partner calls): 85; traces whose server span has error=true: 85
+  traces started before 15:16:45 UTC (end of the baseline phase): 10
+
+No UI screenshot was taken: this evidence was collected through the HTTP APIs. A Jaeger UI
+screenshot of the same traces can be added later if wanted; the JSON exports below are the source.
+
+(a) Longest trace: 9387c1c9fb83dcea0743dfc2265aa95c
+----------------------------------------------------
+Saved as jaeger-trace-longest.json. Server span started at 15:16:50.463 UTC (12:16:50.463 America/Sao_Paulo), inside the load phase.
+Server span duration: 8055.100 ms, status 200.
+Offsets are relative to the start of the server span.
+
+span                                 status error  start (ms)   end (ms)  duration (ms)
+POST /quotes (server)                   200  None       0.000   8055.100       8055.100
+HTTP POST -> partner-slow               200  None       0.112   1703.073       1702.961
+HTTP POST -> partner-flaky              200  None    1703.217   1905.268        202.051
+HTTP POST -> partner-degrading          200  None    1905.390   8054.986       6149.596
+
+  HTTP POST -> partner-slow ends at +1703.073 ms; HTTP POST -> partner-flaky starts at +1703.217 ms; gap 0.144 ms; overlap: no
+  HTTP POST -> partner-flaky ends at +1905.268 ms; HTTP POST -> partner-degrading starts at +1905.390 ms; gap 0.122 ms; overlap: no
+  Sum of the three partner spans: 8054.608 ms; server span: 8055.100 ms.
+  Conclusion: each partner call starts only after the previous one ends (gaps are fractions of a
+  millisecond, no overlap). The partner calls are sequential, and the quote latency is their sum.
+
+Cross-check over the whole export: 125 of 125 four-span traces call partner-slow, then
+partner-flaky, then partner-degrading, with no overlap between consecutive partner spans.
+
+(b) Trace with error=true aborted at partner-flaky: 61f95136f7e355fa37e627fb47e34e87
+----------------------------------------------------
+Saved as jaeger-trace-error-partner-flaky.json. Server span started at 15:16:32.711 UTC (12:16:32.711 America/Sao_Paulo), inside the baseline phase.
+Offsets are relative to the start of the server span.
+
+span                                 status error  start (ms)   end (ms)  duration (ms)
+POST /quotes (server)                   502  True       0.000   1693.526       1693.526
+HTTP POST -> partner-slow               200  None       0.087   1531.203       1531.116
+HTTP POST -> partner-flaky              503  True    1531.247   1693.466        162.219
+
+  The trace has 3 spans instead of 4. partner-slow answered 200; the next call, to partner-flaky,
+  returned 503 (error=true); there is no span for partner-degrading, so the request was aborted at
+  partner-flaky. The server span ends with 502 and error=true. The time spent waiting for
+  partner-slow was discarded.
+  Cross-check: 85 of 85 three-span traces have the same shape (partner-slow 200, then
+  partner-flaky 503, no partner-degrading span, server 502).
+
+Latency per partner, client spans of the load phase (traces started at or after 15:16:45 UTC),
+computed from jaeger-traces-post-quotes.json:
+  partner              calls  p50 (ms)  p95 (ms)  p99 (ms)  max (ms)
+  partner-slow           200    1612.9    1692.5    1701.4    1703.8
+  partner-flaky          200     180.0     199.4     202.1     206.7
+  partner-degrading      120    6139.4    6161.7    6166.3    6166.5
+  partner-degrading has fewer calls because requests aborted at partner-flaky never reached it.
