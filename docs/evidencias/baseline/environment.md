@@ -2,7 +2,7 @@
 
 Measured on the student's own Mac, as decided for the "before" and the "after" measurements.
 All times are America/Sao_Paulo (UTC-3) unless marked UTC. The raw command output is in
-[environment-raw.txt](environment-raw.txt) (home-directory paths redacted to `~`).
+[environment-raw.txt](environment-raw.txt) (home-directory paths redacted to `~`; two lines listing unrelated local Docker images, not used by this project, were removed).
 
 ## Machine and tools
 

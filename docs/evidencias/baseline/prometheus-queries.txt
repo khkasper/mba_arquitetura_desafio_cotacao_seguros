@@ -15,8 +15,9 @@ Window: start 1798730130 = 2026-12-31 15:15:30 UTC = 12:15:30 America/Sao_Paulo
         step 5s
 Export time: the query_range calls ran at about 2026-12-31 12:17:21 -03 (15:17:21 UTC),
 after the run ended (12:17:10 -03). The requested end (12:19:00) was in the future at that
-moment, so Prometheus filled the points after about 12:17:21 by repeating the last scraped
-sample: the flat tail of the charts carries no new data.
+moment, so the points after about 12:17:21 carry no new data: with no new samples, the [5m]
+series roughly repeat their last value, while the [1m] series drift and then become NaN as the
+1-minute window empties.
 Range selector: [5m] for the POST /quotes charts (the chart evidence declares the [5m] window);
 [1m] for the runbook queries kept as complementary data.
 

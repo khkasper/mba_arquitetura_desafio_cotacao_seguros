@@ -8,11 +8,13 @@ with the stack up, before any make down):
     --data-urlencode 'service=quotation-api' \
     --data-urlencode 'operation=POST /quotes' \
     --data-urlencode 'lookback=1h' \
-    --data-urlencode 'start=1798730130000000' \   # 2026-12-31 15:15:30 UTC
-    --data-urlencode 'end=<not recorded>' \   # the exact value was not saved; the export
-                                              # ran at about 2026-12-31 12:17 -03 (15:17 UTC),
-                                              # with the stack up and before any make down
+    --data-urlencode 'start=1798730130000000' \
+    --data-urlencode 'end=<not recorded>' \
     --data-urlencode 'limit=1000' -o jaeger-traces-post-quotes.json
+
+  start = 1798730130000000 us = 2026-12-31 15:15:30 UTC.
+  end: the exact value was not saved; the export ran at about 2026-12-31 12:17 -03 (15:17 UTC),
+  with the stack up and before any make down.
 
 Traces exported: 210 (the loadgen sent 10 baseline + 200 load = 210 requests).
   traces with 4 spans (server + 3 partner calls): 125

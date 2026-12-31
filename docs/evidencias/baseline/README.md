@@ -56,7 +56,9 @@ How to read it:
 - The official "today" values for latency and success come from the **load phase** (200 requests, 50 in flight) of the loadgen output: **p95 8.01s, p99 8.03s, success 120 of 200 (60%)**, throughput 8.0 req/s.
 - The "today" value for the requirement about calls avoided by an open circuit breaker **does not exist in the baseline**: the base code has no circuit breaker, so no call is short-circuited. It is declared as not existing here.
 
-### Control comparison (DEC-016)
+### Control comparison (server-side check of the official numbers)
+
+The project's measurement method takes the official latency values from the loadgen load phase and cross-checks them against the server-side root spans exported from Jaeger.
 
 The load-phase p95 and p99 were recomputed from the Jaeger export (`jaeger-traces-post-quotes.json`), using the duration of the root `POST /quotes` span of the last 200 traces and the same nearest-rank percentile as the loadgen (`cmd/loadgen/report.go:86-95`):
 
@@ -86,7 +88,7 @@ Declarations:
 - Why the Prometheus p95 (about 9.70s) is higher than the loadgen p95 (8.01s): the server histogram `http_server_request_duration_seconds` has buckets at 5, 7.5 and 10 seconds. Most load-phase requests took between 6 and 8.1 seconds, so they fall in the 5-7.5 and 7.5-10 buckets, and `histogram_quantile` interpolates linearly inside the 7.5-10 bucket, placing the 95th percentile near its upper edge. The loadgen computes an exact nearest-rank percentile over the raw durations. The `[5m]` range also mixes in the 10 baseline requests. The Jaeger root spans (control comparison above) confirm the exact server-side p95 is 8009 ms.
 - Metric export: the API exports metrics every 10 seconds, and Prometheus scrapes every 5 seconds.
 - Both charts use a fixed y-axis from 0 to 12 seconds, which later measurement stages reuse so that the "before" and "after" charts share the same scale. They are rendered with Matplotlib by [../scripts/plot_prometheus.py](../scripts/plot_prometheus.py); the command is in [prometheus-queries.txt](prometheus-queries.txt).
-- Export time: the Prometheus queries ran at about 12:17:21 -03, after the run ended; the points after that time repeat the last scraped sample (see `prometheus-queries.txt`).
+- Export time: the Prometheus queries ran at about 12:17:21 -03, after the run ended; the points after that time hold no new data: the `[5m]` series roughly repeat the last value, while the `[1m]` series drift and then become NaN as the 1-minute window empties (see `prometheus-queries.txt`).
 - No Prometheus UI screenshot was taken: the evidence is the API export plus the chart rendered from it, with the query and the window in the chart itself. A UI screenshot can be added later if wanted.
 
 ### Request counts recorded by Prometheus
