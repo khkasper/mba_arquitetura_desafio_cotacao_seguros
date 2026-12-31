@@ -31,6 +31,17 @@ How to read it:
 - The official "today" values for latency and success come from the **load phase** (200 requests, 50 in flight) of the loadgen output: **p95 8.01s, p99 8.03s, success 120 of 200 (60%)**, throughput 8.0 req/s.
 - The "today" value for the requirement about calls avoided by an open circuit breaker **does not exist in the baseline**: the base code has no circuit breaker, so no call is short-circuited. It is declared as not existing here.
 
+### Control comparison (DEC-016)
+
+The load-phase p95 and p99 were recomputed from the Jaeger export (`jaeger-traces-post-quotes.json`), using the duration of the root `POST /quotes` span of the last 200 traces and the same nearest-rank percentile as the loadgen (`cmd/loadgen/report.go:86-95`):
+
+| Source | p95 | p99 |
+|---|---|---|
+| loadgen, client-side (official) | 8.01s | 8.03s |
+| Jaeger root span, server-side | 8009.149 ms | 8031.675 ms |
+
+The difference is about 1 ms, within the expected client/server overhead, so the official values are consistent with the traces.
+
 ## Prometheus: p95 of POST /quotes (server-side)
 
 Captured through the Prometheus HTTP API at 2026-12-31 12:17, with the stack still up and before any `make down`.

@@ -2,5 +2,5 @@ POST /quotes check for plan #3, executed AFTER the baseline measurement and AFTE
 curl -X POST localhost:8080/quotes -H "Content-Type: application/json" -H "X-Tenant-Id: corretora-a" -d <synthetic quote body>
 HTTP 200 in 1.961301s
 response body:
-{"tenant_id":"corretora-a","quotes":[{"partner":"partner-flaky","quote_id":"partner-flaky-586455658320be8b","premium_cents":121669,"currency":"BRL","coverage_cents":8000000,"valid_for_seconds":300},{"partner":"partner-slow","quote_id":"partner-slow-49feddd48609116b","premium_cents":124723,"currency":"BRL","coverage_cents":7000000,"valid_for_seconds":300},{"partner":"partner-degrading","quote_id":"partner-degrading-154ce093facfcbff","premium_cents":170063,"currency":"BRL","coverage_cents":6000000,"valid_for_seconds":300}],"elapsed_ms":1957}
+{"tenant_id":"corretora-a","quotes":[{"partner":"partner-flaky","quote_id":"partner-flaky-<masked>","premium_cents":121669,"currency":"BRL","coverage_cents":8000000,"valid_for_seconds":300},{"partner":"partner-slow","quote_id":"partner-slow-<masked>","premium_cents":124723,"currency":"BRL","coverage_cents":7000000,"valid_for_seconds":300},{"partner":"partner-degrading","quote_id":"partner-degrading-<masked>","premium_cents":170063,"currency":"BRL","coverage_cents":6000000,"valid_for_seconds":300}],"elapsed_ms":1957}
 
