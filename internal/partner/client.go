@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 )
@@ -24,8 +25,33 @@ type Client struct {
 	http *http.Client
 }
 
-func NewClient() *Client {
-	return &Client{http: &http.Client{Transport: platform.InstrumentTransport(http.DefaultTransport)}}
+// defaultTimeout is the frozen partner call timeout from docs/sad.md §4.2.
+const defaultTimeout = 2500 * time.Millisecond
+
+// ClientOption configures a Client.
+type ClientOption func(*Client)
+
+// WithTimeout sets http.Client.Timeout. A Client built with no option uses defaultTimeout.
+// A value less than or equal to zero is ignored and the current timeout is kept, so the
+// timeout cannot be silently disabled.
+func WithTimeout(d time.Duration) ClientOption {
+	return func(c *Client) {
+		if d <= 0 {
+			return
+		}
+		c.http.Timeout = d
+	}
+}
+
+func NewClient(opts ...ClientOption) *Client {
+	c := &Client{http: &http.Client{
+		Timeout:   defaultTimeout,
+		Transport: platform.InstrumentTransport(http.DefaultTransport),
+	}}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 const responseLimit = 1 << 20
@@ -44,7 +70,7 @@ func (c *Client) Quote(ctx context.Context, p platform.Partner, request any) (Qu
 
 	response, err := c.http.Do(req)
 	if err != nil {
-		return Quote{}, &Error{Partner: p.Name, Reason: err.Error()}
+		return Quote{}, &Error{Partner: p.Name, Reason: err.Error(), Err: err}
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -59,7 +85,7 @@ func (c *Client) Quote(ctx context.Context, p platform.Partner, request any) (Qu
 
 	var quote Quote
 	if err := json.NewDecoder(io.LimitReader(response.Body, responseLimit)).Decode(&quote); err != nil {
-		return Quote{}, &Error{Partner: p.Name, Reason: fmt.Sprintf("unreadable response: %v", err)}
+		return Quote{}, &Error{Partner: p.Name, Reason: fmt.Sprintf("unreadable response: %v", err), Err: err}
 	}
 
 	quote.Partner = p.Name
@@ -70,8 +96,13 @@ type Error struct {
 	Partner string
 	Status  int
 	Reason  string
+	Err     error
 }
 
 func (e *Error) Error() string {
 	return fmt.Sprintf("partner %s: %s", e.Partner, e.Reason)
+}
+
+func (e *Error) Unwrap() error {
+	return e.Err
 }

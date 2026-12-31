@@ -2,16 +2,26 @@ package platform
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
-	Port      string
-	Partners  []Partner
-	Tenants   []string
-	Telemetry Telemetry
+	Port                    string
+	Partners                []Partner
+	Tenants                 []string
+	Telemetry               Telemetry
+	PartnerTimeout          time.Duration
+	BreakerFailureThreshold int
+	BreakerOpenDuration     time.Duration
+	BreakerHalfOpenProbes   int
+	CacheTTLCeiling         time.Duration
+	RedisTimeout            time.Duration
+	RedisAddr               string
 }
 
 type Partner struct {
@@ -35,6 +45,19 @@ const defaultCollector = "http://localhost:4317"
 
 const defaultServiceName = "quotation-api"
 
+const (
+	defaultPartnerTimeout          = "2.5s"
+	defaultBreakerFailureThreshold = "3"
+	defaultBreakerOpenDuration     = "10s"
+	defaultBreakerHalfOpenProbes   = "3"
+	defaultCacheTTLCeiling         = "300s"
+	defaultRedisTimeout            = "50ms"
+	defaultRedisAddr               = "localhost:6379"
+	maxPartnerTimeout              = 5 * time.Second
+	maxCacheTTLCeiling             = 300 * time.Second
+	maxRedisTimeout                = 500 * time.Millisecond
+)
+
 func LoadConfig(env func(string) string) (Config, error) {
 	cfg := Config{Port: text(env, "PORT", "8080")}
 
@@ -48,7 +71,133 @@ func LoadConfig(env func(string) string) (Config, error) {
 	if cfg.Telemetry, err = parseTelemetry(env); err != nil {
 		return Config{}, err
 	}
+	if cfg.PartnerTimeout, err = parsePositiveDuration(env, "PARTNER_TIMEOUT", defaultPartnerTimeout, maxPartnerTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.BreakerFailureThreshold, err = parsePositiveInt(env, "BREAKER_FAILURE_THRESHOLD", defaultBreakerFailureThreshold); err != nil {
+		return Config{}, err
+	}
+	if cfg.BreakerOpenDuration, err = parsePositiveDuration(env, "BREAKER_OPEN_DURATION", defaultBreakerOpenDuration, 0); err != nil {
+		return Config{}, err
+	}
+	if cfg.BreakerHalfOpenProbes, err = parsePositiveInt(env, "BREAKER_HALF_OPEN_PROBES", defaultBreakerHalfOpenProbes); err != nil {
+		return Config{}, err
+	}
+	if cfg.CacheTTLCeiling, err = parsePositiveDuration(env, "CACHE_TTL_CEILING", defaultCacheTTLCeiling, maxCacheTTLCeiling); err != nil {
+		return Config{}, err
+	}
+	if cfg.RedisTimeout, err = parsePositiveDuration(env, "REDIS_TIMEOUT", defaultRedisTimeout, maxRedisTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.RedisAddr, err = parseRedisAddr(env); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+func parsePositiveDuration(env func(string) string, key, fallback string, max time.Duration) (time.Duration, error) {
+	raw := text(env, key, fallback)
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a valid duration", key, raw)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("%s: %q must be greater than 0", key, raw)
+	}
+	if max > 0 && d > max {
+		return 0, fmt.Errorf("%s: %q must be less than or equal to %s", key, raw, max)
+	}
+	return d, nil
+}
+
+func parsePositiveInt(env func(string) string, key, fallback string) (int, error) {
+	raw := text(env, key, fallback)
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a valid integer", key, raw)
+	}
+	if n <= 0 {
+		return 0, fmt.Errorf("%s: %q must be greater than 0", key, raw)
+	}
+	return n, nil
+}
+
+func parseRedisAddr(env func(string) string) (string, error) {
+	raw := text(env, "REDIS_ADDR", defaultRedisAddr)
+	if raw != strings.TrimSpace(raw) {
+		return "", invalidRedisAddr()
+	}
+	host, port, err := net.SplitHostPort(raw)
+	if err != nil || host == "" || !validRedisPort(port) {
+		return "", invalidRedisAddr()
+	}
+	if strings.HasPrefix(raw, "[") {
+		if !validBracketedIPv6(host) {
+			return "", invalidRedisAddr()
+		}
+	} else if !validRedisHostname(host) {
+		return "", invalidRedisAddr()
+	}
+	return raw, nil
+}
+
+func invalidRedisAddr() error {
+	return fmt.Errorf("REDIS_ADDR: invalid value (expected host:port)")
+}
+
+func validRedisHostname(host string) bool {
+	if host == "" {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validBracketedIPv6(host string) bool {
+	addr, zone, hasZone := strings.Cut(host, "%")
+	if addr == "" {
+		return false
+	}
+	for i := 0; i < len(addr); i++ {
+		c := addr[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.' {
+			continue
+		}
+		return false
+	}
+	if !hasZone {
+		return true
+	}
+	if zone == "" {
+		return false
+	}
+	for i := 0; i < len(zone); i++ {
+		c := zone[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validRedisPort(port string) bool {
+	if port == "" || (len(port) > 1 && port[0] == '0') {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
 }
 
 func parseTelemetry(env func(string) string) (Telemetry, error) {
