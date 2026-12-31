@@ -60,4 +60,17 @@ type Response struct {
 	TenantID  string          `json:"tenant_id"`
 	Quotes    []partner.Quote `json:"quotes"`
 	ElapsedMs int64           `json:"elapsed_ms"`
+	Degraded  *Degraded       `json:"degraded,omitempty"`
+}
+
+// Degraded lists partners that did not contribute an offer. It is omitted
+// when every partner answered.
+type Degraded struct {
+	MissingPartners []MissingPartner `json:"missing_partners"`
+}
+
+// MissingPartner names one unavailable partner and the SAD reason class.
+type MissingPartner struct {
+	Partner string `json:"partner"`
+	Reason  string `json:"reason"`
 }
