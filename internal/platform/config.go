@@ -132,7 +132,11 @@ func parseRedisAddr(env func(string) string) (string, error) {
 		return "", invalidRedisAddr()
 	}
 	if strings.HasPrefix(raw, "[") {
-		if !validBracketedIPv6(host) {
+		if strings.Contains(host, "%") {
+			return "", invalidRedisAddr()
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || ip.To4() != nil {
 			return "", invalidRedisAddr()
 		}
 	} else if !validRedisHostname(host) {
@@ -152,34 +156,6 @@ func validRedisHostname(host string) bool {
 	for i := 0; i < len(host); i++ {
 		c := host[i]
 		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func validBracketedIPv6(host string) bool {
-	addr, zone, hasZone := strings.Cut(host, "%")
-	if addr == "" {
-		return false
-	}
-	for i := 0; i < len(addr); i++ {
-		c := addr[i]
-		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.' {
-			continue
-		}
-		return false
-	}
-	if !hasZone {
-		return true
-	}
-	if zone == "" {
-		return false
-	}
-	for i := 0; i < len(zone); i++ {
-		c := zone[i]
-		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
 			continue
 		}
 		return false

@@ -156,6 +156,9 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis addr bracketed percent-encoded credentials", "REDIS_ADDR", "[user%3Asecret%40localhost]:6379"},
 		{"redis addr double-encoded credentials", "REDIS_ADDR", "user%253Asecret%2540localhost:6379"},
 		{"redis addr query password", "REDIS_ADDR", "localhost:6379?password=secret"},
+		{"redis addr invalid bracketed host", "REDIS_ADDR", "[deadbeef]:6379"},
+		{"redis addr ipv6 zone with encoded secret", "REDIS_ADDR", "[::1%40secret]:6379"},
+		{"redis addr underscore hostname", "REDIS_ADDR", "redis_cache:6379"},
 	}
 
 	for _, tc := range cases {
