@@ -88,7 +88,7 @@ func main() {
 				log.Fatalf("quotation-api: cache: %v", err)
 			}
 			return cached
-		})),
+		}), quotation.WithFallback()),
 		cfg.Tenants,
 	)
 

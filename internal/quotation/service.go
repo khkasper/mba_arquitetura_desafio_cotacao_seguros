@@ -2,11 +2,18 @@ package quotation
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
+)
+
+const (
+	reasonCircuitOpen   = "circuit_open"
+	reasonTimeout       = "timeout"
+	reasonUpstreamError = "upstream_error"
 )
 
 type Quoter interface {
@@ -19,10 +26,11 @@ type Option func(*Service)
 type Service struct {
 	partners []platform.Partner
 	quoter   Quoter
+	fallback bool
 }
 
 // NewService builds the aggregator. The two-argument call keeps the base
-// serial, all-or-nothing behavior. WithCache is off unless passed.
+// serial, all-or-nothing behavior. WithCache and WithFallback are off unless passed.
 func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Service {
 	s := &Service{partners: partners, quoter: quoter}
 	for _, opt := range opts {
@@ -45,26 +53,67 @@ func WithCache(wrap func(Quoter) Quoter) Option {
 	}
 }
 
+// WithFallback enables the partial-response contract. Without it, the first
+// partner failure still aborts the quote.
+func WithFallback() Option {
+	return func(s *Service) {
+		s.fallback = true
+	}
+}
+
+// UnavailableError is returned when fallback is on and no partner produced an
+// offer. The handler maps it to HTTP 503.
+type UnavailableError struct {
+	Missing []MissingPartner
+}
+
+func (e *UnavailableError) Error() string {
+	return "no partner insurer available"
+}
+
 func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Response, error) {
 	start := time.Now()
 	forPartner := PartnerRequest{Broker: tenant, Request: request}
 
 	quotes := make([]partner.Quote, 0, len(s.partners))
+	missing := make([]MissingPartner, 0)
 	for _, p := range s.partners {
 		quote, err := s.quoter.Quote(ctx, p, forPartner)
 		if err != nil {
-			return Response{}, err
+			if ctx.Err() != nil || !s.fallback {
+				return Response{}, err
+			}
+			missing = append(missing, MissingPartner{Partner: p.Name, Reason: missingReason(ctx, err)})
+			continue
 		}
 		quotes = append(quotes, quote)
+	}
+
+	if s.fallback && len(quotes) == 0 {
+		return Response{}, &UnavailableError{Missing: missing}
 	}
 
 	sort.Slice(quotes, func(i, j int) bool {
 		return quotes[i].PremiumCents < quotes[j].PremiumCents
 	})
 
-	return Response{
+	response := Response{
 		TenantID:  tenant,
 		Quotes:    quotes,
 		ElapsedMs: time.Since(start).Milliseconds(),
-	}, nil
+	}
+	if s.fallback && len(missing) > 0 {
+		response.Degraded = &Degraded{MissingPartners: missing}
+	}
+	return response, nil
+}
+
+func missingReason(ctx context.Context, err error) string {
+	if errors.Is(err, partner.ErrCircuitOpen) {
+		return reasonCircuitOpen
+	}
+	if partner.Classify(ctx, err) == partner.OutcomeTimeout {
+		return reasonTimeout
+	}
+	return reasonUpstreamError
 }

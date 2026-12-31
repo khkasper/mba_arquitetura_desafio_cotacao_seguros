@@ -70,6 +70,15 @@ func (a *API) quote(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) respondPartnerFailure(w http.ResponseWriter, err error) {
+	var unavailable *UnavailableError
+	if errors.As(err, &unavailable) {
+		platform.WriteJSON(w, http.StatusServiceUnavailable, refusedBody{
+			Error:    "no partner insurer available",
+			Degraded: Degraded{MissingPartners: unavailable.Missing},
+		})
+		return
+	}
+
 	var failure *partner.Error
 	if errors.As(err, &failure) {
 		platform.WriteJSON(w, http.StatusBadGateway, platform.ErrorBody{
@@ -79,4 +88,9 @@ func (a *API) respondPartnerFailure(w http.ResponseWriter, err error) {
 		return
 	}
 	platform.WriteError(w, http.StatusBadGateway, "failed to query the partner insurers")
+}
+
+type refusedBody struct {
+	Error    string   `json:"error"`
+	Degraded Degraded `json:"degraded"`
 }

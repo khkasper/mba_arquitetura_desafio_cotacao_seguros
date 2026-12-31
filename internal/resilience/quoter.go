@@ -2,7 +2,6 @@ package resilience
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
@@ -13,7 +12,7 @@ import (
 // ErrCircuitOpen is returned when a partner call is short-circuited. It is
 // wrapped by *partner.Error so the base handler still responds 502 and names
 // the partner.
-var ErrCircuitOpen = errors.New("circuit open")
+var ErrCircuitOpen = partner.ErrCircuitOpen
 
 // Group holds one breaker per partner and wraps a quotation.Quoter.
 type Group struct {
