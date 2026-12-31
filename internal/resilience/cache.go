@@ -45,10 +45,9 @@ func ValidateCacheTTLCeiling(ceiling time.Duration) error {
 	return nil
 }
 
-// NewCachedQuoter builds the cache decorator. timeout is accepted so the
-// constructor matches the boot wiring; the Redis adapter owns the per-operation
-// deadline, so the decorator does not wrap the store context again.
-func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling, timeout time.Duration) (quotation.Quoter, error) {
+// NewCachedQuoter builds the cache decorator. The Redis adapter owns the
+// per-operation timeout; the decorator does not wrap the store context.
+func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling time.Duration) (quotation.Quoter, error) {
 	if next == nil {
 		return nil, fmt.Errorf("cache next quoter is required")
 	}

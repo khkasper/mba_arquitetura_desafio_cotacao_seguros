@@ -81,7 +81,7 @@ func TestServiceWithCacheAppliesTheWrapOnceAndHitsSkipTheInnerQuoter(t *testing.
 
 	service := quotation.NewService(cacheTestPartners[:1], inner, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
 		wraps++
-		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second, 50*time.Millisecond)
+		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second)
 		if err != nil {
 			t.Fatalf("NewCachedQuoter: %v", err)
 		}
@@ -167,7 +167,7 @@ func TestServiceCacheHitIsServedWhenTheBreakerIsOpen(t *testing.T) {
 	})
 	store := cache.NewMemory(clock.Now)
 	service := quotation.NewService(partners, group, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
-		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second, 50*time.Millisecond)
+		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second)
 		if err != nil {
 			t.Fatalf("NewCachedQuoter: %v", err)
 		}
@@ -254,7 +254,7 @@ func TestServiceCachesSuccessfulPartnerWhenAnotherFailsWithoutFallback(t *testin
 	inner := &selectiveQuoter{failOn: "partner-flaky"}
 
 	cachedService := quotation.NewService(partners, inner, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
-		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second, 50*time.Millisecond)
+		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second)
 		if err != nil {
 			t.Fatalf("NewCachedQuoter: %v", err)
 		}

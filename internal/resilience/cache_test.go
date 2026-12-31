@@ -97,9 +97,9 @@ func liveQuote() partner.Quote {
 	}
 }
 
-func cachedQuoter(t *testing.T, store cache.Store, next quotation.Quoter, clock *fakeClock, ceiling, timeout time.Duration) quotation.Quoter {
+func cachedQuoter(t *testing.T, store cache.Store, next quotation.Quoter, clock *fakeClock, ceiling time.Duration) quotation.Quoter {
 	t.Helper()
-	cached, err := NewCachedQuoter(next, store, ceiling, timeout)
+	cached, err := NewCachedQuoter(next, store, ceiling)
 	if err != nil {
 		t.Fatalf("NewCachedQuoter: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestCacheHitDoesNotCallTheQuoterAndMarksTheSource(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 	req := partnerReq("corretora-a")
 
@@ -148,7 +148,7 @@ func TestCacheHitDoesNotRenewTTL(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 	req := partnerReq("corretora-a")
 
@@ -172,7 +172,7 @@ func TestDifferentBrokersNeverShareACacheEntry(t *testing.T) {
 		"corretora-a": {QuoteID: "qa", PremiumCents: 100, Currency: "BRL", ValidForSeconds: 300},
 		"corretora-b": {QuoteID: "qb", PremiumCents: 200, Currency: "BRL", ValidForSeconds: 300},
 	}}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	a, err := cached.Quote(context.Background(), p, partnerReq("corretora-a"))
@@ -203,7 +203,7 @@ func TestNormalizedPlateHitsTheSameEntry(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	messy := sampleRisk()
@@ -229,7 +229,7 @@ func TestExpiredEntryRequeriesAndRewrites(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 	req := partnerReq("corretora-a")
 
@@ -266,7 +266,7 @@ func TestCacheTTLIsMinOfCeilingAndValidForSeconds(t *testing.T) {
 	quote := liveQuote()
 	quote.ValidForSeconds = 120
 	next := &countingQuoter{quote: quote}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	if _, err := cached.Quote(context.Background(), p, partnerReq("corretora-a")); err != nil {
@@ -280,7 +280,7 @@ func TestCacheTTLIsMinOfCeilingAndValidForSeconds(t *testing.T) {
 	quote.ValidForSeconds = 400
 	next.quote = quote
 	store2 := cache.NewMemory(clock.Now)
-	cached2 := cachedQuoter(t, store2, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached2 := cachedQuoter(t, store2, next, clock, 300*time.Second)
 	if _, err := cached2.Quote(context.Background(), p, partnerReq("corretora-a")); err != nil {
 		t.Fatalf("Quote: %v", err)
 	}
@@ -293,13 +293,13 @@ func TestCacheTTLCeilingRules(t *testing.T) {
 	store := cache.NewMemory(time.Now)
 	next := &countingQuoter{quote: liveQuote()}
 
-	if _, err := NewCachedQuoter(next, store, 0, 50*time.Millisecond); err == nil {
+	if _, err := NewCachedQuoter(next, store, 0); err == nil {
 		t.Fatal("ceiling 0 was accepted")
 	}
-	if _, err := NewCachedQuoter(next, store, 301*time.Second, 50*time.Millisecond); err == nil {
+	if _, err := NewCachedQuoter(next, store, 301*time.Second); err == nil {
 		t.Fatal("ceiling 301s was accepted")
 	}
-	if _, err := NewCachedQuoter(next, store, 300*time.Second, 50*time.Millisecond); err != nil {
+	if _, err := NewCachedQuoter(next, store, 300*time.Second); err != nil {
 		t.Fatalf("ceiling 300s: %v", err)
 	}
 }
@@ -310,7 +310,7 @@ func TestNonPositiveValidForSecondsIsNotCached(t *testing.T) {
 	quote := liveQuote()
 	quote.ValidForSeconds = 0
 	next := &countingQuoter{quote: quote}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	if _, err := cached.Quote(context.Background(), p, partnerReq("corretora-a")); err != nil {
@@ -337,7 +337,7 @@ func TestFailedPartnerResponseIsNotWritten(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{err: failErr("partner-slow")}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	if _, err := cached.Quote(context.Background(), p, partnerReq("corretora-a")); err == nil {
@@ -352,7 +352,7 @@ func TestEmptyBrokerSkipsTheCache(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 	req := partnerReq("")
 
@@ -374,7 +374,7 @@ func TestStoreErrorFallsThroughToTheQuoter(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := &errorStore{getErr: errors.New("redis down"), setErr: errors.New("redis down")}
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	got, err := cached.Quote(context.Background(), p, partnerReq("corretora-a"))
@@ -404,7 +404,7 @@ func TestStoreTimeoutFallsThroughToTheQuoter(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	store := cache.NewRedis(client, timeout)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, timeout)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 
 	start := time.Now()
 	got, err := cached.Quote(context.Background(), platform.Partner{Name: "partner-slow"}, partnerReq("corretora-a"))
@@ -426,7 +426,7 @@ func TestColonInTenantOrPartnerSkipsTheCache(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 
 	if _, err := cached.Quote(context.Background(), platform.Partner{Name: "partner-slow"}, partnerReq("corretora:a")); err != nil {
 		t.Fatalf("colon tenant: %v", err)
@@ -458,7 +458,7 @@ func TestParallelRequestsForDifferentBrokersDoNotMixEntries(t *testing.T) {
 		"corretora-a": {QuoteID: "qa", PremiumCents: 111, Currency: "BRL", ValidForSeconds: 300},
 		"corretora-b": {QuoteID: "qb", PremiumCents: 222, Currency: "BRL", ValidForSeconds: 300},
 	}}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 	p := platform.Partner{Name: "partner-slow"}
 
 	var wg sync.WaitGroup
@@ -499,7 +499,7 @@ func TestCachedPayloadKeepsOriginalQuoteFields(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second)
 
 	if _, err := cached.Quote(context.Background(), platform.Partner{Name: "partner-slow"}, partnerReq("corretora-a")); err != nil {
 		t.Fatalf("Quote: %v", err)

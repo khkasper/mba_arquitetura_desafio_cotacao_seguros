@@ -63,7 +63,7 @@ func TestRedisGetAndSetAgainstUnreachableAddrFailWithinTimeout(t *testing.T) {
 	if _, err := store.Get(context.Background(), "k"); err == nil {
 		t.Fatal("Get against an unreachable address succeeded")
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("Get took %s, want it bounded by the Redis timeout", elapsed)
 	}
 
@@ -71,7 +71,7 @@ func TestRedisGetAndSetAgainstUnreachableAddrFailWithinTimeout(t *testing.T) {
 	if err := store.Set(context.Background(), "k", []byte("v"), time.Second); err == nil {
 		t.Fatal("Set against an unreachable address succeeded")
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("Set took %s, want it bounded by the Redis timeout", elapsed)
 	}
 }

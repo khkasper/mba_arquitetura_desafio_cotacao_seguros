@@ -45,6 +45,9 @@ func CacheKeyAllowed(tenant, partnerName string) bool {
 // The tenant is used exactly as received. Risk fields are normalized the same
 // way as Request.Normalize so equivalent plates share a key. Callers must
 // check CacheKeyAllowed first.
+// The hash is an unsalted SHA-256 per the SAD. Production hardening would use
+// HMAC-SHA256 with a secret key so low-entropy documents cannot be brute-forced
+// from keys.
 func QuoteCacheKey(tenant, partnerName string, risk Request) string {
 	sum := sha256.Sum256(canonicalRiskJSON(normalizeRisk(risk)))
 	return "quote:v1:" + tenant + ":" + partnerName + ":" + hex.EncodeToString(sum[:])

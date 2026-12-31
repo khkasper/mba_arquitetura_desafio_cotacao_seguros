@@ -83,7 +83,7 @@ func main() {
 
 	api := quotation.NewAPI(
 		quotation.NewService(cfg.Partners, breakers, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
-			cached, err := resilience.NewCachedQuoter(q, store, cfg.CacheTTLCeiling, cfg.RedisTimeout)
+			cached, err := resilience.NewCachedQuoter(q, store, cfg.CacheTTLCeiling)
 			if err != nil {
 				log.Fatalf("quotation-api: cache: %v", err)
 			}
