@@ -1,6 +1,6 @@
 # Environment of the baseline measurement (stage 1, "before")
 
-Measured on Kristiano's Mac, as decided for the "before" and the "after" measurements.
+Measured on the student's own Mac, as decided for the "before" and the "after" measurements.
 All times are America/Sao_Paulo (UTC-3) unless marked UTC. The raw command output is in
 [environment-raw.txt](environment-raw.txt) (home-directory paths redacted to `~`).
 

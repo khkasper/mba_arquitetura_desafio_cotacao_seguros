@@ -1,7 +1,7 @@
 Prometheus queries used for the baseline (stage 1, "before")
 =============================================================
 
-All queries were run through the Prometheus HTTP API on Kristiano's Mac while the stack was up,
+All queries were run through the Prometheus HTTP API on the student's own Mac while the stack was up,
 before any make down:
 
   curl -s -G 'http://localhost:9090/api/v1/query_range' \
@@ -13,6 +13,10 @@ before any make down:
 Window: start 1798730130 = 2026-12-31 15:15:30 UTC = 12:15:30 America/Sao_Paulo
         end   1798730340 = 2026-12-31 15:19:00 UTC = 12:19:00 America/Sao_Paulo
         step 5s
+Export time: the query_range calls ran at about 2026-12-31 12:17:21 -03 (15:17:21 UTC),
+after the run ended (12:17:10 -03). The requested end (12:19:00) was in the future at that
+moment, so Prometheus filled the points after about 12:17:21 by repeating the last scraped
+sample: the flat tail of the charts carries no new data.
 Range selector: [5m] for the POST /quotes charts (the chart evidence declares the [5m] window);
 [1m] for the runbook queries kept as complementary data.
 

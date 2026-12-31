@@ -1,7 +1,7 @@
 Jaeger trace analysis - baseline (stage 1, 'before')
 ====================================================
 
-Export command (Jaeger HTTP API, run on Kristiano's Mac at 2026-12-31 12:17 America/Sao_Paulo,
+Export command (Jaeger HTTP API, run on the student's own Mac at 2026-12-31 12:17 America/Sao_Paulo,
 with the stack up, before any make down):
 
   curl -s -G 'http://localhost:16686/api/traces' \

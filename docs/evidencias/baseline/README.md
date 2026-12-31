@@ -1,6 +1,6 @@
 # Baseline evidence: the "before" (stage 1, plan #6)
 
-This folder holds the "before" measurement of the quotation platform, taken on Kristiano's Mac
+This folder holds the "before" measurement of the quotation platform, taken on the student's own Mac
 on 2026-12-31 before any code change. It is **stage 1** of the three measurement stages: the base
 commit, with the standard load and the default partner profiles.
 
@@ -58,6 +58,8 @@ Declarations:
 
 - The Prometheus chart with `[5m]` **includes the 10 baseline requests** together with the 200 load requests.
 - Prometheus measures **server-side**; the loadgen measures **client-side**. The Prometheus values are histogram interpolations over the `[5m]` range, so they differ from the loadgen percentiles. The official values are the loadgen ones above.
+- Why the Prometheus p95 (about 9.70s) is higher than the loadgen p95 (8.01s): the server histogram `http_server_request_duration_seconds` has buckets at 5, 7.5 and 10 seconds. Most load-phase requests took between 6 and 8.1 seconds, so they fall in the 5-7.5 and 7.5-10 buckets, and `histogram_quantile` interpolates linearly inside the 7.5-10 bucket, placing the 95th percentile near its upper edge. The loadgen computes an exact nearest-rank percentile over the raw durations. The `[5m]` range also mixes in the 10 baseline requests. The Jaeger root spans (control comparison above) confirm the exact server-side p95 is 8009 ms.
+- Export time: the Prometheus queries ran at about 12:17:21 -03, after the run ended; the points after that time repeat the last scraped sample (see `prometheus-queries.txt`).
 - No Prometheus UI screenshot was taken: the evidence is the API export plus the chart rendered from it, with the query and the window in the chart itself. A UI screenshot can be added later if wanted.
 
 ## Jaeger: traces of POST /quotes
