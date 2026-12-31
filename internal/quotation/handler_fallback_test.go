@@ -3,6 +3,7 @@ package quotation
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
@@ -43,8 +44,8 @@ func TestFallbackHandlerOnePartnerDownReturns200WithDegraded(t *testing.T) {
 func TestFallbackHandlerAllPartnersDownReturns503(t *testing.T) {
 	quoter := &selectiveFallbackQuoter{
 		failOn: map[string]error{
-			"partner-slow":      &partner.Error{Partner: "partner-slow", Status: 503, Reason: "partner replied 503"},
-			"partner-flaky":     &partner.Error{Partner: "partner-flaky", Status: 503, Reason: "partner replied 503"},
+			"partner-slow":      &partner.Error{Partner: "partner-slow", Reason: "timeout", Err: timeoutError{}},
+			"partner-flaky":     &partner.Error{Partner: "partner-flaky", Reason: "circuit open", Err: partner.ErrCircuitOpen},
 			"partner-degrading": &partner.Error{Partner: "partner-degrading", Status: 503, Reason: "partner replied 503"},
 		},
 	}
@@ -52,16 +53,29 @@ func TestFallbackHandlerAllPartnersDownReturns503(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status %d, want 503: %s", response.Code, response.Body)
 	}
+	if got := response.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+		t.Fatalf("Content-Type %q, want application/json", got)
+	}
+	if got := response.Header().Get("X-Tenant-Id"); got != "" {
+		t.Fatalf("X-Tenant-Id %q, want it absent on 503", got)
+	}
 
-	var body refusedBody
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+	var got map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unreadable body: %v", err)
 	}
-	if body.Error != "no partner insurer available" {
-		t.Fatalf("error %q", body.Error)
+	want := map[string]any{
+		"error": "no partner insurer available",
+		"degraded": map[string]any{
+			"missing_partners": []any{
+				map[string]any{"partner": "partner-slow", "reason": "timeout"},
+				map[string]any{"partner": "partner-flaky", "reason": "circuit_open"},
+				map[string]any{"partner": "partner-degrading", "reason": "upstream_error"},
+			},
+		},
 	}
-	if len(body.Degraded.MissingPartners) != 3 {
-		t.Fatalf("missing %+v", body.Degraded.MissingPartners)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("body %#v, want %#v", got, want)
 	}
 }
 

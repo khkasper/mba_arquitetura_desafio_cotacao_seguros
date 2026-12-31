@@ -2,8 +2,12 @@ package quotation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
@@ -142,6 +146,30 @@ func TestMissingReasonUsesCircuitOpenSentinel(t *testing.T) {
 	sameText := &partner.Error{Partner: "partner-flaky", Reason: "circuit open", Err: errors.New("circuit open")}
 	if got := missingReason(context.Background(), sameText); got != reasonUpstreamError {
 		t.Fatalf("same Reason text with a different Err mapped to %q, want upstream_error", got)
+	}
+}
+
+func TestFallbackHandlerCanceledClientIsNotReportedAsDegraded(t *testing.T) {
+	quoter := &selectiveFallbackQuoter{
+		failOn:  map[string]error{"partner-slow": context.Canceled},
+		premium: defaultPremiums(),
+	}
+	req := httptest.NewRequest(http.MethodPost, "/quotes", strings.NewReader(validBody))
+	req.Header.Set(TenantHeader, "corretora-a")
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	response := httptest.NewRecorder()
+	fallbackAPI(quoter).ServeHTTP(response, req.WithContext(ctx))
+
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status %d, want 502: %s", response.Code, response.Body)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unreadable body: %v", err)
+	}
+	if _, ok := raw["degraded"]; ok {
+		t.Fatalf("canceled client was reported as degraded: %s", response.Body)
 	}
 }
 
