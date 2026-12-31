@@ -7,7 +7,7 @@
 - **Document conventions:**
   - Every factual claim cites a repository file (`path:line`), a public URL with consultation date, or is explicitly tagged as **ASSUMPTION** or **design decision**.
   - Cloud infrastructure, immutable audit storage, and production components not built in the local PoC are explicitly marked as **proposal**.
-  - SAD and code values must match (`README.md:294-299`, `README.md:506`). The 2.5 s timeout, the P3 breaker, the 300 s TTL, and the 50 ms Redis timeout are design values for the PoC phase and are not yet in the code. Frozen parameters and telemetry names are in §4.2 and §4.3.
+  - SAD and code values must match (`README.md:294-299`, `README.md:506`). The 2.5 s timeout, the P3 breaker, the cache TTL `min(300 s, valid_for_seconds)`, and the 50 ms Redis timeout are design values for the PoC phase and are not yet in the code. Frozen parameters and telemetry names are in §4.2 and §4.3.
 
 ---
 
@@ -25,7 +25,7 @@ This architecture resolves the cascading latency and availability failures throu
 
 | Category | Included | Explicitly Out of Scope |
 |---|---|---|
-| **PoC (to be implemented in this repository)** | Per-partner HTTP timeout (2.5 s), per-partner circuit breaker (P3, 10 s open), per-partner Redis cache with broker isolation (TTL 300 s), partial-response fallback (HTTP 200 degraded / HTTP 503 all-down), OTel business metrics and trace attributes, automated tests, and optional parallel partner aggregation (`WithParallel`, implemented only after mandatory sequential evidence). | Modifying `cmd/partner-mock` or existing base tests (`README.md:76-80`), or `cmd/loadgen` (`README.md:31`, `README.md:170`); rewriting the base application; bulkhead / concurrency limiting per partner (`README.md:90`); per-tenant rate limiting; early cache invalidation; synchronous WORM persistence in the local PoC. |
+| **PoC (to be implemented in this repository)** | Per-partner HTTP timeout (2.5 s), per-partner circuit breaker (P3, 10 s open), per-partner Redis cache with broker isolation (TTL `min(300 s, valid_for_seconds)`; a value ≤ 0 or absent is not cached), partial-response fallback (HTTP 200 degraded / HTTP 503 all-down), OTel business metrics and trace attributes, automated tests, and optional parallel partner aggregation (`WithParallel`, implemented only after mandatory sequential evidence). | Modifying `cmd/partner-mock` or existing base tests (`README.md:76-80`), or `cmd/loadgen` (`README.md:31`, `README.md:170`); rewriting the base application; bulkhead / concurrency limiting per partner (`README.md:90`); per-tenant rate limiting; early cache invalidation; synchronous WORM persistence in the local PoC. |
 | **Production architecture (design proposal)** | Cloud hosting decision (§5.1), 5-year SUSEP immutable audit trail (WORM), LGPD data residency and disposal model, disaster recovery topology and RTO/RPO (§7), and 5-year TCO and payback analysis (§8). | Provisioning real cloud resources, purchasing infrastructure, or signing vendor contracts. |
 
 ### 1.3 Constraints vs. Architectural Decisions
@@ -38,7 +38,7 @@ This architecture resolves the cascading latency and availability failures throu
 | **Constraint** | Backward-compatible API contract | Existing fields in `Response` (`internal/quotation/request.go:64-68`) cannot be renamed, and the base `NewService` behavior (HTTP 502 on partner failure) remains intact when resilience options are disabled. | `README.md:351-365`, `internal/quotation/handler_test.go:95` |
 | **Decision** | Resilience wiring | Circuit breaker and timeout live in a `Quoter` wrapper (`internal/resilience`, proposal); cache is enabled on the wrapper via `WithCache`; fallback is enabled on `Service` via `WithFallback`. Both default to off and are enabled only in `cmd/quotation-api/main.go`. | Design decision (§4.1) |
 | **Decision** | Circuit breaker policy | Per-partner breaker, P3 (3 consecutive failures), 10 s open, up to 3 probes in half-open, closes on 1st probe success, 2.5 s client timeout counting as failure; minimal in-house implementation with injectable clock. | Design decision (§4.3) |
-| **Decision** | Cache design | Per-partner cache consulted before the breaker; key `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}`; 300 s TTL tied to `valid_for_seconds`; successes only; fail-closed on empty tenant; fail-open to breaker on Redis outage. | Design decision (§4.4) |
+| **Decision** | Cache design | Per-partner cache consulted before the breaker; key `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}`; TTL `min(300 s, valid_for_seconds)`; `valid_for_seconds` ≤ 0 or absent is not cached; successes only; fail-closed on empty tenant; fail-open to breaker on Redis outage. | Design decision (§4.4) |
 | **Decision** | Fallback contract | Single partial-response strategy: HTTP 200 with optional `degraded` block when ≥ 1 partner responds or hits cache; HTTP 503 when all fail. Expired cache entries are never served. | Design decision (§4.5) |
 | **Decision** | Hosting & DR topology | Cloud in Brazil (**proposal**): Azure Brazil South (active, 3 availability zones) + Brazil Southeast (pilot light, no zones), with 5-year append-only WORM audit storage and custom object replication. | Design decision (§5.1, §7, §8) |
 
@@ -50,7 +50,7 @@ This architecture resolves the cascading latency and availability failures throu
 | **A-02** | Audit record size | **1 to 2 KB** per presented quote | **ASSUMPTION** (serialized JSON payload with offers, metadata, and timestamps) | Drives storage estimates (31.68–63.36 GB/year; 316.8–633.6 GB over 5 years with DR copy). A 10× larger record increases storage and log ingestion costs proportionally in §8. |
 | **A-03** | Data residency in Brazil | All production data and DR copies remain in Brazilian regions | **ASSUMPTION** (commercial/compliance preference; LGPD does not mandate general residency but regulates international transfers under Art. 33) | If relaxed, or if Azure Brazil Southeast cannot be allowlisted via Microsoft support, the defined fallback switches DR to AWS `sa-east-1` + DR outside Brazil under LGPD Art. 33 standard clauses and legal/SUSEP review (§5.1, §7.1). |
 | **A-04** | USD/BRL exchange rate | **R$ 5.66 to R$ 5.79 per USD 1.00** | **ASSUMPTION** (Banco Central do Brasil PTAX selling rate Dec 15–31, 2026; excludes IOF and bank spread; §8.1) | Severe BRL depreciation (> 3×) narrows the TCO margin between Azure cloud and on-premise in §8.6. |
-| **A-05** | Redis client timeout | **50 ms** per GET/SET operation | **Design decision** (fail-open: a Redis error or timeout counts as a miss; §4.2) | A timeout below 5 ms would cause false cache misses under load; a timeout above 500 ms would degrade latency when Redis stalls and put RNF-04 (≤ 100 ms) at risk. The frozen value is 50 ms. |
+| **A-05** | Redis client timeout | **50 ms** for the whole GET or SET, no retry | **Design decision** (§4.2, §4.4). A GET failure or timeout is a miss. A SET failure is counted in `cache_errors_total{operation="set"}` and ignored; the partner quote is still returned. | A timeout below 5 ms would cause false cache misses under load; a timeout above 500 ms would degrade latency when Redis stalls and put RNF-04 (≤ 100 ms) at risk. The frozen value is 50 ms. |
 
 ---
 
@@ -112,9 +112,9 @@ C4Container
 
   Rel(broker, api, "POST /quotes", "HTTP/JSON · X-Tenant-Id")
   Rel(loadgen, api, "POST /quotes (reproduce load)", "HTTP/JSON · X-Tenant-Id")
-  Rel(api, pslow, "HTTP/JSON quote", "HTTP/JSON")
-  Rel(api, pflaky, "HTTP/JSON quote", "HTTP/JSON")
-  Rel(api, pdeg, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, pslow, "quote", "HTTP/JSON")
+  Rel(api, pflaky, "quote", "HTTP/JSON")
+  Rel(api, pdeg, "quote", "HTTP/JSON")
   Rel(api, otel, "Exports HTTP spans & default metrics (every 10 s)", "OTLP gRPC :4317")
   Rel(otel, jaeger, "Forwards traces", "OTLP")
   Rel(prom, otel, "Scrapes metrics (every 5 s)", "HTTP /metrics")
@@ -133,7 +133,7 @@ C4Container
   Container_Boundary(compose, "Quotation Platform (docker-compose.yml)") {
     Container(loadgen, "loadgen", "Go CLI", "Runs identical standard load (10 baseline + 200 load, 50 in flight)")
     Container(api, "quotation-api", "Go HTTP Service :8080", "Per-partner cache -> circuit breaker (P3, 10 s) -> 2.5 s timeout; partial fallback (200 degraded / 503)")
-    ContainerDb(redis, "redis", "Redis :6379", "Per-partner cache: quote:v1:{tenant}:{partner}:{sha256(risk)}, TTL 300 s")
+    ContainerDb(redis, "redis", "Redis :6379", "Per-partner cache: quote:v1:{tenant}:{partner}:{sha256(risk)}, TTL min(300 s, valid_for_seconds)")
     Container(otel, "otel-collector", "OpenTelemetry Collector :4317/:4318", "Receives OTLP traces (cache/breaker attrs) and business metrics")
     Container(jaeger, "jaeger", "Jaeger :16686", "Stores traces including cache-only and breaker-short-circuited spans")
     Container(prom, "prometheus", "Prometheus :9090", "Scrapes HTTP, circuit_breaker_*, cache_*, partner_requests_total, quotation_responses_total every 5 s")
@@ -145,10 +145,10 @@ C4Container
 
   Rel(broker, api, "POST /quotes", "HTTP/JSON · X-Tenant-Id")
   Rel(loadgen, api, "POST /quotes (reproduce load)", "HTTP/JSON · X-Tenant-Id")
-  Rel(api, redis, "1. GET/SET per-partner cached offer (TTL 300 s)", "Redis TCP :6379")
-  Rel(api, pslow, "HTTP/JSON quote", "HTTP/JSON")
-  Rel(api, pflaky, "HTTP/JSON quote", "HTTP/JSON")
-  Rel(api, pdeg, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, redis, "1. GET/SET cached offer, TTL min(300, valid_for_seconds)", "Redis TCP :6379")
+  Rel(api, pslow, "quote", "HTTP/JSON")
+  Rel(api, pflaky, "quote", "HTTP/JSON")
+  Rel(api, pdeg, "quote", "HTTP/JSON")
   Rel(api, otel, "Exports spans (cache/breaker attrs) & business metrics (10 s)", "OTLP gRPC :4317")
   Rel(otel, jaeger, "Forwards traces", "OTLP")
   Rel(prom, otel, "Scrapes metrics (every 5 s)", "HTTP /metrics")
@@ -156,11 +156,11 @@ C4Container
 
 ### 2.5 Architectural Delta (Before → After)
 
-1. **Redis activated (`quotation-api` → `redis`):** Per-partner cache-aside consulted *before* the circuit breaker using key `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}` and 300 s TTL (§4.4).
-2. **Partner HTTP timeout enforced:** Client timeout changes from `0` (infinite wait, `internal/partner/client.go`) to **2.5 s**, counting timeouts as breaker failures (§4.3).
+1. **Redis activated (`quotation-api` → `redis`):** Per-partner cache-aside consulted *before* the circuit breaker using key `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}` and TTL `min(300 s, valid_for_seconds)`; a value ≤ 0 or absent is not cached (§4.4).
+2. **Partner HTTP timeout enforced:** The wait changes from unbounded (`internal/partner/client.go:28` sets no client timeout) to a **2.5 s** per-call `context.WithTimeout` in the resilience decorator, counting timeouts as breaker failures (§4.3).
 3. **Per-partner circuit breaker introduced:** Minimal in-house breaker per partner (P3: 3 consecutive failures → 10 s open → up to 3 half-open probes → closes on 1st success) prevents calling degraded/failing partners when open (§4.3).
 4. **Partial fallback replaces all-or-nothing HTTP 502:** When `WithFallback` is enabled in `cmd/quotation-api/main.go`, responses with ≥ 1 healthy/cached partner return **HTTP 200** with an optional `degraded` block listing missing partners; **HTTP 503** is returned only when all partners fail (§4.5).
-5. **Business telemetry added:** Exports `circuit_breaker_state`, `circuit_breaker_transitions_total`, `circuit_breaker_rejected_total`, `cache_requests_total`, `cache_errors_total`, `partner_requests_total`, and `quotation_responses_total`, plus the frozen trace attributes, via the existing `otel-collector` → Prometheus/Jaeger pipeline (§4.3, §3.2).
+5. **Business telemetry added:** Exports `circuit_breaker_state`, `circuit_breaker_transitions_total`, `cache_requests_total`, `cache_errors_total`, `partner_requests_total`, and `quotation_responses_total`, plus the frozen trace attributes, via the existing `otel-collector` → Prometheus/Jaeger pipeline (§4.3, §3.2).
 6. **Optional parallelization (`WithParallel`):** Planned as a post-evidence bonus on `Service`, disabled by default (§4.6).
 7. **Production topology, DR, and TCO defined:** Azure Brazil South (active) + Brazil Southeast (pilot light) with 5-year WORM audit trail (§5.1, §7, §8).
 
@@ -177,10 +177,10 @@ At least 6 RFs are required, including ≥ 2 created by the architecture. Below 
 | **RF-01** | The API must require the `X-Tenant-Id` header on `POST /quotes`, validate it against the configured `TENANTS` allowlist, and reject missing or unknown tenants with HTTP 400/403 (`internal/quotation/handler.go:12-68`). | Base domain (`README.md:51`) | Unit/handler tests (`internal/quotation/handler_test.go`) |
 | **RF-02** | The API must normalize vehicle plate (uppercase, trimmed) and apply default coverage `comprehensive` when omitted (`internal/quotation/request.go:30-45`), and return offers sorted in ascending order of premium. | Base domain (`internal/quotation/request.go`) | Unit tests (`internal/quotation/service_test.go`) |
 | **RF-03** | In production (**proposal**), every quote presented to a broker (complete or degraded, live or cached) must be recorded synchronously in a 5-year non-rewritable (WORM) audit store for SUSEP compliance (§5.1, §7.3). | Regulatory (SUSEP, `README.md:603-606`) | Production design review (§7.3); out of local PoC scope |
-| **RF-04** | Any offer served from cache or returned in a degraded response must preserve traceability: the original quote identifier, original query timestamp, and origin indicator (`cache` vs. live; `degraded` block for unavailable partners) (§4.4, §4.5). | Regulatory & domain (SUSEP / `README.md:351-365`) | Integration & contract tests on `Response` JSON |
+| **RF-04** | Any offer served from cache or returned in a degraded response must preserve traceability: the original quote identifier, original query timestamp, and origin indicator (`cache` vs. live; `degraded` block for unavailable partners) (§4.4, §4.5). The cached-response example in §4.5 shows `original_quote_id`, `queried_at`, and `source`. | Regulatory & domain (SUSEP / `README.md:351-365`) | Integration & contract tests on `Response` JSON |
 | **RF-05** | The platform must export distributed traces to Jaeger and metrics to Prometheus via `otel-collector`, exposing circuit breaker state/transitions, cache hits/misses, and per-partner outcomes without `driver.document`, `vehicle.plate`, `quote_id`, or the cache key in labels/attributes. | Observability & LGPD (`README.md:69, 366-392`) | Prometheus query verification + Jaeger JSON inspection |
 | **RF-06** *(architecture)* | **Degraded response reporting:** When `WithFallback` is enabled and at least one partner returns an offer (live or valid cache), `POST /quotes` must return HTTP 200 with the available offers sorted by premium plus an optional `degraded` block naming each unavailable partner and reason; when all partners fail, it must return HTTP 503 (§4.5). | Created by architecture (fallback decision) | Deterministic fallback unit tests + `make reproduce` |
-| **RF-07** *(architecture)* | **Per-broker cache isolation:** Cached offers must be keyed by `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}` with a 300 s TTL so Broker B never receives an entry cached for Broker A; if `tenant` is empty, the cache must fail closed (skip cache lookup and write) (§4.4). | Created by architecture (cache isolation & LGPD) | Multi-tenant isolation test + empty-tenant fail-closed test |
+| **RF-07** *(architecture)* | **Per-broker cache isolation:** Cached offers must be keyed by `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}` with TTL `min(300 s, valid_for_seconds)` so Broker B never receives an entry cached for Broker A; if `tenant` is empty, the cache must fail closed (skip cache lookup and write) (§4.4). | Created by architecture (cache isolation & LGPD) | Multi-tenant isolation test + empty-tenant fail-closed test |
 | **RF-08** *(architecture)* | **Circuit-breaker short-circuiting:** When a partner's circuit breaker is in the `open` state, `quotation-api` must not open an HTTP connection or send a request to that partner, returning an immediate short-circuit error to the aggregator and recording the outcome (§4.3). | Created by architecture (circuit breaker decision) | Breaker unit tests with injectable clock + Jaeger trace without outgoing span to short-circuited partner |
 
 ### 3.2 Non-Functional Requirements (RNFs)
@@ -191,9 +191,9 @@ All "Today" values for **RNF-01**, **RNF-02**, and **RNF-03** come directly from
 |---|---|---|---|---|---|---|
 | **RNF-01** | Performance | p95 latency of `POST /quotes` under standard load (200 req, 50 in flight) | **8.01 s** (loadgen client-side, official; Jaeger root span control: **8,009.149 ms**; Prometheus `[5m]` visual: ~9.70 s) | **≤ 2.5 s** | Official value: `loadgen` output, **load phase only** (`cmd/loadgen/report.go:121-136`), identical in "before" and "after" (client-side). Prometheus `histogram_quantile(0.95, ...[5m])` is server-side visual evidence only (`README.md:439-440`; `docs/evidencias/baseline/README.md:86-88`) because it includes the 10 baseline requests and linearly interpolates inside the 7.5–10 s bucket. | Single-partner timeout ceiling (2.5 s) plus cache-served fast path; broker waits with customer present. Evidence: `docs/evidencias/baseline/README.md` + post-PoC run. |
 | **RNF-02** | Performance | p99 latency of `POST /quotes` under standard load (200 req, 50 in flight) | **8.03 s** (loadgen client-side, official; Jaeger root span control: **8,031.675 ms**) | **≤ 5.0 s** | Official value: `loadgen` output, **load phase only**, p99. Note: the 10 cold requests (4.8% of 210 total) can shift p99. Justified vs. sequential worst case (3 × 2.5 s = 7.5 s): under steady load, cache hits and open-breaker short-circuits prevent hitting all 3 timeouts on the same tail request. | Bounds tail latency to at most one slow partner plus one partial timeout. Evidence: `docs/evidencias/baseline/README.md` + post-PoC run. |
-| **RNF-03** | Reliability | Rate of useful HTTP 200 responses under standard load (200 req, 50 in flight), separating complete from degraded | **60%** (**120 of 200** HTTP 200; 80 HTTP 502 from `partner-flaky`; Prometheus total over 210 req: 125 HTTP 200, 85 HTTP 502) | **≥ 95% HTTP 200**, with complete vs. degraded reported separately | `loadgen` load phase counts all HTTP 200 (`cmd/loadgen/run.go:26`); to avoid masking degraded responses as full successes, complete vs. degraded counts are also measured via response `degraded` inspection and the dedicated counter `quotation_responses_total` (`outcome` in `{complete, partial, refused}`, `degraded` in `{true, false}`). There is no `stale` outcome, because expired quotes are never served. | With fallback, a single partner outage stops failing the entire quote; only simultaneous failure of all 3 partners yields HTTP 503. |
+| **RNF-03** | Reliability | Rate of useful HTTP 200 responses under standard load (200 req, 50 in flight), separating complete from degraded | **60%** (**120 of 200** HTTP 200; 80 HTTP 502 from `partner-flaky`; Prometheus total over 210 req: 125 HTTP 200, 85 HTTP 502) | **≥ 95% HTTP 200**, with complete vs. degraded reported separately | `loadgen` load phase counts all HTTP 200 (`cmd/loadgen/run.go:26`); to avoid masking degraded responses as full successes, complete vs. degraded counts are also measured via response `degraded` inspection and the dedicated counter `quotation_responses_total` (`outcome` in `{complete, partial, refused}`; `partial` is the degraded response). There is no `stale` outcome, because expired quotes are never served. | With fallback, a single partner outage stops failing the entire quote; only simultaneous failure of all 3 partners yields HTTP 503. |
 | **RNF-04** | Performance | p95 latency of responses served **entirely from cache** | **Does not exist (N/A)** — baseline has no cache | **≤ 100 ms** | Jaeger traces exported via `curl` before `make down` (`limit > 210`), saving JSON, command, and count. Nearest-rank p95 (`cmd/loadgen/report.go:86`) computed by a versioned `jq` script over load-phase root spans (`POST /quotes`, sub-second timestamp filter) with `cache.result=all_hit` and **no outgoing partner HTTP spans**. A partly short-circuited request is `partial`, never `all_hit`. Sample size `n` is declared, with a low-robustness warning if `n < 20`. No cache histogram exists. | Local network round-trip to Redis (3 GETs) plus JSON serialization. Evidence: post-PoC Jaeger export + `jq` output. |
-| **RNF-05** | Security & Privacy | Cross-tenant cached responses; `driver.document`, `vehicle.plate`, `quote_id`, or the cache key in telemetry | **Not verified** (no cache in baseline; baseline Jaeger exports masked `quote_id` before publishing) | **0** cross-tenant responses; **0** PII / `quote_id` in metric labels or trace attributes | Automated multi-tenant isolation test (Broker A vs. Broker B, same risk) + automated grep/inspection of Prometheus metric series and Jaeger exported JSON before publication (synthetic data only). | LGPD compliance and non-negotiable tenant isolation (`README.md:51, 327-348`). |
+| **RNF-05** | Security & Privacy | Cross-tenant cached responses; `driver.document`, `vehicle.plate`, `quote_id`, or the cache key in telemetry | **Not verified** (no cache in baseline; the published `quote_id` masking evidence is `docs/evidencias/baseline/post-quotes-check.txt:5`, not the Jaeger export) | **0** cross-tenant responses; **0** PII / `quote_id` in metric labels or trace attributes | Automated multi-tenant isolation test (Broker A vs. Broker B, same risk) + automated grep/inspection of Prometheus metric series and Jaeger exported JSON before publication (synthetic data only). | LGPD compliance and non-negotiable tenant isolation (`README.md:51, 327-348`). |
 | **RNF-06** | Availability | Quote availability (complete or degraded) when one partner is unavailable | **0% degraded availability** — effective availability is the product of all 3 partners (80/200 load requests failed at `partner-flaky`, and `partner-degrading` received only 125/210 calls) | **100%** of requests with ≥ 1 healthy/cached partner return HTTP 200 (complete or degraded); **HTTP 503** only when all 3 fail | Deterministic fallback unit/integration tests simulating 1, 2, and 3 partner failures + load run verification. | Commercial availability promise: a single unstable insurer must not halt brokerage operations. |
 
 #### Measurement Declarations and Control Comparison
@@ -210,16 +210,16 @@ All "Today" values for **RNF-01**, **RNF-02**, and **RNF-03** come directly from
 
 In the base repository, `quotation-api` calls the three partners sequentially inside `Service.Quote` (`internal/quotation/service.go:25-47`), using an `http.Client` with `Timeout: 0` (`internal/partner/client.go`), no circuit breaker, no cache, and no fallback (`README.md:182-198`). Any partner failure aborts the entire quote and causes the HTTP handler to return **HTTP 502** (`internal/quotation/handler.go:75-81`).
 
-The circuit breaker and timeout live in a partner-client wrapper implementing `Quoter` (`internal/quotation/service.go:12-14`), injected only in `cmd/quotation-api/main.go:32-35`. Fallback is enabled as a functional option on `Service` (`WithFallback`), and caching lives in the `resilience.Quoter` decorator enabled via `WithCache` (**design decision**; see §4.4). Both options are **off by default** and enabled only in `cmd/quotation-api/main.go`. Consequently, `NewService(partners, quoter)` preserves its signature and all-or-nothing HTTP 502 behavior, keeping all existing tests green without modification (`README.md:76-80`, `README.md:393-403`).
+The circuit breaker and timeout live in a partner-client wrapper implementing `Quoter` (`internal/quotation/service.go:12-14`), injected only in `cmd/quotation-api/main.go:32-35`. Fallback is enabled as a functional option on `Service` (`WithFallback`), and caching lives in the `resilience.Quoter` decorator enabled via `WithCache` (**design decision**; see §4.4). Both options are **off by default** and enabled only in `cmd/quotation-api/main.go`. Consequently, `NewService` becomes variadic for the resilience options, existing two-argument callers still compile (`internal/quotation/handler_test.go:20`, `internal/quotation/service_test.go:64`), and the default path keeps all-or-nothing HTTP 502 behavior, keeping all existing tests green without modification (`README.md:76-80`, `README.md:393-403`).
 
 > **Scope note:** In the local PoC, the three resilience components live under `internal/resilience` (**proposal**, to be created in the PoC phase). Cloud infrastructure and the immutable audit store described in §5.1, §7, and §8 are **production proposals** and are not provisioned locally.
 
-**Design decision — span ownership.** The partner HTTP client span ends inside the client, so the decorator cannot annotate it afterwards. The resilience decorator therefore opens its own internal span per partner call, named `resilience.quote`, with attribute `partner`. The client span is a child of that span. The `resilience.quote` span carries `circuit_breaker.state`, `circuit_breaker.short_circuited=true|false`, `cache.result=hit|miss|skipped`, and `partner.outcome`. Trace attributes use the `circuit_breaker.` prefix, consistent with the metrics.
+**Design decision — span ownership.** The partner HTTP client span ends inside the client, so the decorator cannot annotate it afterwards. The resilience decorator therefore opens its own internal span per partner call, named `resilience.quote`, with attribute `partner`. The client span is a child of that span. The `resilience.quote` span carries `circuit_breaker.state`, `circuit_breaker.short_circuited=true|false`, `cache.result=hit|miss|skipped`, and `partner.outcome`. `partner.outcome` uses the same set as `partner_requests_total`: `success`, `error`, `timeout`, `rejected`. Trace attributes use the `circuit_breaker.` prefix, consistent with the metrics.
 
 
 ### 4.2 Decided parameters (frozen for the PoC)
 
-These values are frozen for the PoC. A later change requires a new recorded decision and a matching code change (`README.md:294-299`, `README.md:506`). The 2.5 s timeout, the P3 breaker, the 300 s TTL, and the 50 ms Redis timeout are design values and are not yet in the code.
+These values are frozen for the PoC. A later change requires a new recorded decision and a matching code change (`README.md:294-299`, `README.md:506`). The 2.5 s timeout, the P3 breaker, the cache TTL `min(300 s, valid_for_seconds)`, and the 50 ms Redis timeout are design values and are not yet in the code.
 
 | Parameter | Value | Where it applies | Source or rationale |
 |---|---|---|---|
@@ -231,7 +231,7 @@ These values are frozen for the PoC. A later change requires a new recorded deci
 | Client cancellation | **Does not count** as a success or a failure | Parent context canceled | **Design decision.** Classify from the decorator contexts, not from the client error. |
 | Cache scope | **Per partner**, **read before the breaker** | `quotation-api` → `redis` | A valid cached offer can still be served while that partner's breaker is open. |
 | Cache key | `quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}` | Redis | Tenant isolation; `v1` is bumped to `v2` when the key format or pricing-rule inputs change (§4.4). |
-| Cache TTL | **`min(300 s, valid_until - now)`** | Redis TTL | **Design decision.** A cached quote never outlives the partner's declared validity. If `valid_until` is absent or already past, the quote is not cached. The 300 s cap equals the default `valid_for_seconds`. |
+| Cache TTL | **`min(300 s, valid_for_seconds)`** | Redis TTL | **Design decision.** The partner response field is `valid_for_seconds` (`internal/partner/client.go:20`). A value ≤ 0 or absent (JSON decode yields 0) is not cached: no SET. Startup refuses a configured cache TTL above 300 s. |
 | Redis client timeout | **50 ms** for the whole operation, **no retry** | Each Redis GET/SET | **Design decision.** GET failure or timeout is a miss (fail-open). SET is best-effort. |
 | Empty broker | **Skip the cache** (fail-closed): no GET and no SET | Cache lookup and write | **Design decision.** An empty broker must not create a shared key. |
 | `WithCache` and `WithFallback` | **Off by default**; enabled only in `cmd/quotation-api/main.go` | Process wiring | Keeps `NewService` and the existing tests on the base HTTP 502 path. |
@@ -252,10 +252,10 @@ These values are frozen for the PoC. A later change requires a new recorded deci
 | **Scope** | 1 breaker per partner (`partner-slow`, `partner-flaky`, `partner-degrading`) | Isolates failures so `partner-flaky` never trips `partner-slow` or `partner-degrading`. |
 | **Open threshold** | **3 consecutive failures (P3)** | Reliably trips on the failure burst (sequences 49–57) without false trips on single isolated errors in `make smoke`. |
 | **Open duration** | **10 s** | Matches the 10 s OTel periodic metric export interval (`internal/platform/telemetry.go:23`; Prometheus scrapes every 5 s in `deploy/prometheus/prometheus.yml`), ensuring the `open` state is captured in the gauge graph (`README.md:301-325`). |
-| **Half-open probes** | Up to **3 probes** | Limits recovery traffic to a recovering partner while allowing recovery even if 1–2 probes encounter transient noise. |
+| **Half-open probes** | Up to **3 concurrent probes** | Further calls are short-circuited. The breaker closes on the first successful probe. Any probe failure reopens it. A failed probe is not tolerated. |
 | **Close criterion** | **1st successful probe closes**; probe failure reopens for another 10 s | Restores traffic promptly once the partner responds normally. This deliberately departs from the common rule of requiring N successes: with N successes in a row, the breaker rarely closes under the default load. |
 | **Execution order** | **Cache consulted before breaker** | A valid non-expired cache entry still serves the broker even while the partner's breaker is open (§4.4). |
-| **Client timeout** | **2.5 s** per-call `context.WithTimeout` created in the decorator | **Design decision.** Above `partner-slow` (~1.5 s) so healthy slow calls succeed; cuts `partner-degrading` saturation before it reaches 6 s. The base client today has no timeout (`internal/partner/client.go:28`). |
+| **Client timeout** | **2.5 s** per-call `context.WithTimeout` created in the decorator | **Design decision.** The README asks for a client timeout (`README.md:320-322`), but the deadline lives in the decorator so each call gets its own context and timeout can be told apart from parent cancellation. A client-wide `Timeout` would not give the decorator those two contexts. Above `partner-slow` (~1.5 s); cuts `partner-degrading` before 6 s. The base client today has no timeout (`internal/partner/client.go:28`). |
 | **Library** | **Minimal in-house implementation** in `internal/resilience` (**proposal**) with injectable clock | Zero external dependency, deterministic unit tests without `time.Sleep`, exact control over gauge + transition counter emission and 3-probe half-open semantics. |
 
 #### Parameter Mapping to Code (Proposal)
@@ -273,7 +273,7 @@ These values are frozen for the PoC. A later change requires a new recorded deci
 
 1. **Closed (`0`):** Calls pass through to the partner client. Consecutive failures increment the failure counter; any success resets it to 0. Reaching 3 consecutive failures transitions to **Open**.
 2. **Half-Open (`1`):** Admits up to **3 concurrent probes**; further calls are rejected (short-circuited). The first successful probe closes the breaker, and any probe failure reopens it. A canceled half-open probe is neutral: it releases its probe slot and counts as neither success nor failure.
-3. **Open (`2`):** **The partner is NOT called** — no HTTP connection is opened. Calls return `ErrCircuitOpen` immediately (short-circuit) and increment `circuit_breaker_rejected_total`. After 10 s elapse, the next incoming request transitions the breaker to **Half-Open**.
+3. **Open (`2`):** **The partner is NOT called** — no HTTP connection is opened. Calls return `ErrCircuitOpen` immediately (short-circuit) and increment `partner_requests_total{partner, outcome="rejected"}`. After 10 s elapse, the next incoming request transitions the breaker to **Half-Open**.
 
 | Call Outcome | Counts as |
 |---|---|
@@ -309,15 +309,14 @@ All business metrics are OpenTelemetry instruments. Prometheus exposition append
 |---|---|---|---|
 | `circuit_breaker.state` | `circuit_breaker_state` | Gauge | `partner`. Values: `0` closed, `1` half-open, `2` open. |
 | `circuit_breaker.transitions` | `circuit_breaker_transitions_total` | Counter | `partner`, `from`, `to`. State values on `from` and `to`: `closed`, `open`, `half_open`. |
-| `circuit_breaker.rejected` | `circuit_breaker_rejected_total` | Counter | `partner`. Incremented when a call is short-circuited. |
 | `partner.requests` | `partner_requests_total` | Counter | `partner`, `outcome` in `{success, error, timeout, rejected}`. |
 | `cache.requests` | `cache_requests_total` | Counter | `partner`, `result` in `{hit, miss}`. |
 | `cache.errors` | `cache_errors_total` | Counter | `operation` in `{get, set}`. |
-| `quotation.responses` | `quotation_responses_total` | Counter | `outcome` in `{complete, partial, refused}`, `degraded` in `{true, false}`. This is the dedicated degraded-response counter. There is no `stale` outcome, because expired quotes are never served. |
+| `quotation.responses` | `quotation_responses_total` | Counter | `outcome` in `{complete, partial, refused}`. **Design decision:** no `degraded` label, because `partial` already means a degraded response. There is no `stale` outcome, because expired quotes are never served. Short-circuits are counted by `partner_requests_total{outcome="rejected"}`, not by a separate rejected counter. |
 
 Partner latency reuses the existing histogram `http_client_request_duration_seconds`, grouped by `server_address, server_port`. That pair is what separates the three partners when the API runs with `make run` (`localhost:9001`, `localhost:9002`, `localhost:9003`); grouping by `server_address` alone collapses them (`docs/evidencias/baseline/README.md:110-117`). That reuse is declared here.
 
-`http_client_request_duration_seconds` is client-side and records each HTTP attempt to a partner. The base client sends that attempt through the instrumented transport (`internal/partner/client.go:28`, `internal/partner/client.go:45`; `internal/platform/telemetry.go:94-95`). A call that is short-circuited by the breaker, or served from cache, never reaches `http.Do`, so it does not enter this histogram.
+`http_client_request_duration_seconds` is client-side and records each HTTP attempt to a partner. The base client sends that attempt through the instrumented transport (`internal/partner/client.go:28`, `internal/partner/client.go:45`; `internal/platform/telemetry.go:94-95`). A call that is short-circuited by the breaker, or served from cache, never reaches `http.Do`, so it does not enter this histogram. Histogram buckets at 1 s, 2.5 s, and 5 s make the `partner-slow` p95 an interpolated value. The client duration metric measures until response headers arrive.
 
 Trace attributes (**design decision**):
 - Server root span, because the per-partner `cache.result` alone cannot describe a request:
@@ -333,24 +332,39 @@ Forbidden in any metric attribute or trace attribute: CPF / `driver.document`, p
 
 PromQL used for the breaker and response panels:
 - `circuit_breaker_state{partner="partner-flaky"}`
-- `sum by (partner, from, to) (increase(circuit_breaker_transitions_total{partner="partner-flaky"}[5m]))`
-- `sum by (partner) (circuit_breaker_rejected_total)`
-- `sum by (outcome, degraded) (quotation_responses_total)`
+- `sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-flaky"})`
+- `sum by (partner) (partner_requests_total{outcome="rejected"})`
+- `sum by (outcome) (quotation_responses_total)`
 - `sum by (partner, result) (cache_requests_total)`
 
-Breaker-step evidence is one graph that overlays the `circuit_breaker_state` gauge with `increase(circuit_breaker_transitions_total[5m])` by `from` and `to`. The legend must say that the half-open state lasts less than the 10 s export interval, so the transitions counter is what proves each transition.
+Cache hit rate and partner latency PromQL (our instruments have no unit):
+- Hit rate by partner: `sum by (partner) (rate(cache_requests_total{result="hit"}[5m])) / sum by (partner) (rate(cache_requests_total[5m]))`
+- Partner p95: `histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket[5m])))`
+- Partner p99: `histogram_quantile(0.99, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket[5m])))`
+
+| Failure case | What the trace records |
+|---|---|
+| Cache GET error or timeout | `resilience.quote` does not fail the request; `cache.result=miss`. The call continues to the breaker. |
+| Cache SET error | Best effort. The response still returns the partner quote. The failure is counted in `cache_errors_total{operation="set"}`. |
+| Breaker open | No partner HTTP child span. `circuit_breaker.short_circuited=true`, `partner.outcome=rejected`. |
+| 2.5 s timeout | Partner HTTP child span ends with error. `partner.outcome=timeout`. |
+| Upstream 5xx | Partner HTTP child span ends with error. `partner.outcome=error`. |
+| All partners down | Root span status error, `quotation.outcome=refused`, HTTP 503. |
+
+Breaker-step evidence is one graph that overlays the gauge `circuit_breaker_state{partner="partner-flaky"}` with the raw counter `sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-flaky"})`. `increase()` and `changes()` are supporting views only. `increase()` can return 0 for a series that is born at 1, so it is not the required evidence. The legend must say that the half-open state lasts less than the 10 s export interval, so the raw transitions counter is what proves each transition.
 
 ### 4.4 Cache
 
 #### Context and Decision
 
 - **Context:** Partner queries represent 48.0% of gross revenue (R$ 316,800/month, §8.1), and repeated risk queries within the insurer's price validity window (`valid_for_seconds = 300`) can be served from Redis in milliseconds instead of waiting seconds and paying R$ 0.04 per call.
+- **Redis client (design decision):** `github.com/redis/go-redis/v9`.
 - **Granularity (design decision):** **Cache per partner** (not aggregated whole-quote cache). Per-partner caching allows partial reuse when one partner is down or its breaker is open, and matches the per-partner `valid_for_seconds` semantics.
 - **Key format (written out in full):**
   ```
   quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}
   ```
-  - `{tenant}`: broker identifier from `X-Tenant-Id`, validated against the `TENANTS` allowlist **without normalization** (exact match). **Design decision:** the decorator reads the broker and the normalized risk from the typed partner request it receives. The handler normalizes the body before the service runs (`internal/quotation/handler.go:57-59`), and `Service.Quote` builds `partnerRequest{Broker: tenant, Request: request}` (`internal/quotation/service.go:27`; type at `internal/quotation/request.go:59-62`). **Proposal:** read those typed fields rather than re-marshal JSON. **Fail-closed rule:** an empty broker skips the cache completely (no GET, no SET) to prevent a shared `quote:v1::{partner}:...` key across tenants.
+  - `{tenant}`: broker identifier from `X-Tenant-Id`, validated against the `TENANTS` allowlist **without normalization** (exact match). **Design decision:** `partnerRequest` is unexported (`internal/quotation/request.go:59-62`), so the implementation adds an exported accessor, or an exported cache-key type, in `internal/quotation`. The `resilience` decorator receives broker/tenant and risk through that export, without modifying existing base tests. The handler normalizes the body first (`internal/quotation/handler.go:57-59`), and `Service.Quote` builds `partnerRequest{Broker: tenant, Request: request}` (`internal/quotation/service.go:27`). The key hashes a canonical JSON of the exported normalized risk fields. **Proposal:** read those typed fields rather than re-marshal the inbound JSON. **Fail-closed rule:** an empty broker skips the cache completely (no GET, no SET) to prevent a shared `quote:v1::{partner}:...` key across tenants.
   - `{partner}`: partner identifier (`partner-slow`, `partner-flaky`, `partner-degrading`).
   - `{sha256(normalized_risk)}`: SHA-256 hex digest (**design decision**, not required by the assignment, used to keep keys fixed-length and avoid storing raw PII such as CPF or plate in Redis key names) computed over all risk fields that affect the premium after normalization:
     - `vehicle.plate`: uppercased and trimmed (`internal/quotation/request.go:39`);
@@ -361,12 +375,12 @@ Breaker-step evidence is one graph that overlays the `circuit_breaker_state` gau
 
 | Policy | Decision | Justification |
 |---|---|---|
-| **TTL** | **`min(300 s, valid_until - now)`** | **Design decision.** A cached quote never outlives the partner's declared validity. `valid_until` is the query time plus `valid_for_seconds` (`internal/partner/client.go:20`). If `valid_until` is absent or already past, the quote is not cached. The 300 s cap matches the default validity and is shorter than the guide's 1 h example (`docs/guia-sad.md:21`). Consistent with assumption **A-01**. |
+| **TTL** | **`min(300 s, valid_for_seconds)`** | **Design decision.** The partner field is `valid_for_seconds` (`internal/partner/client.go:20`). A value ≤ 0 or absent (decodes as 0) is not cached. Startup refuses a configured cache TTL above 300 s. The 300 s cap is shorter than the guide's 1 h example (`docs/guia-sad.md:21`). Consistent with assumption **A-01**. |
 | **LGPD disposal** | Physical Redis TTL ≤ 300 s; no RDB/AOF persistence in PoC or production | Data disposal period is an **LGPD legal obligation**, not a container configuration detail (`README.md:344`). In production, Redis uses volatile in-memory storage with no disk snapshots (§7.2). |
 | **What is cached** | **Successes only** (HTTP 200 valid offers) | Errors, timeouts, and short-circuits are never cached (no negative caching), so recovery is never delayed by stale errors. |
 | **Open-breaker policy** | Cache consulted **before** breaker. Valid (non-expired) cache hit is served even if breaker is open; **expired entries are NEVER served** | Prevents returning quotes past their `valid_for_seconds` and honors the 300 s LGPD disposal limit. |
 | **Redis unavailable** | **50 ms** covers the whole GET or SET, with **no retry**. A GET failure or timeout is a miss (fail-open). A SET failure increments `cache_errors_total{operation="set"}`, is logged, and never affects the response, which returns the partner quote. | **Design decision.** Cache must not become a single point of failure; loss of Redis degrades latency and cost, not availability (§7.4). |
-| **Invalidation** | TTL expires entries after 300 s. A format or pricing-rule change bumps the key prefix from `v1` to `v2`. | Time-based staleness stays bounded by `valid_for_seconds`. The `v1` prefix is the invalidation mechanism for format and pricing-rule changes. Price changes inside the 300 s window remain Known Limit **L3** (§4.8). |
+| **Invalidation** | TTL expires entries after `min(300 s, valid_for_seconds)`. A format or pricing-rule change bumps the key prefix from `v1` to `v2`. | Time-based staleness stays bounded by `valid_for_seconds`. The `v1` prefix is the invalidation mechanism for format and pricing-rule changes. Price changes inside the 300 s window remain Known Limit **L3** (§4.8). |
 | **Traceability** | Cached payload stores `original_quote_id`, `queried_at` (RFC3339), and `source: "cache"`. The HTTP response has no origin field today (`internal/quotation/request.go:64-68`). | **Design decision:** add an optional per-quote field `source: "partner"|"cache"`. A cache-served quote is signaled by `source: "cache"`. Satisfies **RF-04** and SUSEP audit traceability (§4.5, §7.3). |
 
 #### Alternatives Discarded and Negative Consequences
@@ -379,7 +393,7 @@ Breaker-step evidence is one graph that overlays the `circuit_breaker_state` gau
 
 #### Context and Decision
 
-- **Context:** In the baseline, `Service.Quote` returns an error as soon as any single partner fails, and `handler.go:75-81` responds with **HTTP 502**, discarding valid offers already obtained from other partners (`README.md:351-365`).
+- **Context:** In the baseline, `Service.Quote` returns an error as soon as any single partner fails, and `internal/quotation/handler.go:75-81` responds with **HTTP 502**, discarding valid offers already obtained from other partners (`README.md:351-365`).
 - **Chosen strategy (design decision):** **Single partial-response fallback**, enabled via `WithFallback` on `Service` in `cmd/quotation-api/main.go`:
   - **All 3 partners succeed (live or valid cache):** HTTP **200**, offers sorted by ascending premium, `degraded` omitted.
   - **1 or 2 partners succeed, remaining fail/open/timeout:** HTTP **200**, available offers sorted by ascending premium, plus an optional `degraded` block in `Response` (`internal/quotation/request.go:64-68`) naming each unavailable partner and reason (`circuit_open`, `timeout`, `upstream_error`).
@@ -425,7 +439,9 @@ Partial / degraded response, HTTP 200, header `X-Tenant-Id: corretora-a`:
       "currency": "BRL",
       "coverage_cents": 5000000,
       "valid_for_seconds": 300,
-      "source": "cache"
+      "source": "cache",
+      "original_quote_id": "partner-slow-3f2a1c0b9d8e7f60",
+      "queried_at": "2026-12-31T15:16:26Z"
     }
   ],
   "elapsed_ms": 42,
@@ -471,7 +487,7 @@ Refused response, HTTP 503:
 - **Decision (design decision):** Planned as an explicit functional option `WithParallel` on `Service`, **off by default**, implemented **only after** the mandatory sequential PoC evidence is captured and validated (`README.md:404-413`).
 - **Behavior on partial failure:** Uses concurrent goroutines per partner (bounded to the 3 partners per request) and aggregates results using the **exact same** fallback and `degraded` contract (§4.5) and the **exact same** circuit breaker and timeout parameters (§4.3: P3, 10 s open, 2.5 s timeout). Any change to thresholds or timeout requires a new recorded architectural decision.
 - **Discarded alternative:** Enabling parallelization from the start — rejected because it alters p95 baselines and masks whether the mandatory resilience mechanisms alone meet the RNF targets.
-- **Cache semantics:** `WithParallel` would not change cache semantics: the key, TTL, tenant isolation, and fail-open rules stay the same. Cache misses would be fetched concurrently, which lowers miss latency and creates a thundering-herd risk on a cold cache, and concurrency seen by `partner-degrading` rises.
+- **Cache semantics:** `WithParallel` would not change cache semantics: the key, TTL, tenant isolation, and fail-open rules stay the same. Cache misses would be fetched concurrently, which lowers miss latency and creates a thundering-herd risk on a cold cache, and concurrency seen by `partner-degrading` rises. There is no transactional guarantee between cache and partner calls: concurrent misses may both call the partner and both SET; last write wins, and that is acceptable.
 - **Negative consequence accepted:** Calling all three partners concurrently increases simultaneous in-flight calls to `partner-degrading`, acting as an aggravating trigger for Known Limit **L1** (§4.8) since bulkheads are out of scope.
 
 ### 4.7 C4 Level 3 — `quotation-api`: Protected Slice
@@ -484,10 +500,10 @@ C4Component
     Component(handler, "HTTP Handler", "internal/quotation/handler.go", "Validates X-Tenant-Id and maps service outcomes to HTTP 200 / 502 / 503")
     Component(service, "Quotation Service", "internal/quotation/service.go", "Aggregates the 3 partners; WithFallback enables partial response [Proposal]; WithParallel bonus [Proposal]")
     Component(wrapper, "Resilient Quoter", "internal/resilience [Proposal]", "Per-partner decorator implementing Quoter: WithCache -> breaker -> client")
-    Component(cache, "Redis Cache", "internal/resilience [Proposal]", "Key quote:v1:{tenant}:{partner}:{sha256(risk)}; TTL 300 s; fail-closed on empty tenant")
+    Component(cache, "Redis Cache", "internal/resilience [Proposal]", "Key quote:v1:{tenant}:{partner}:{sha256(risk)}; TTL min(300 s, valid_for_seconds); fail-closed on empty tenant")
     Component(breaker, "Circuit Breaker", "internal/resilience [Proposal]", "1 per partner; P3 (3 failures), 10 s open, up to 3 probes, closes on 1st success")
-    Component(client, "Partner HTTP Client", "internal/partner/client.go", "HTTP client with 2.5 s Timeout [Proposal]")
-    Component(metrics, "Business Telemetry", "internal/resilience [Proposal]", "circuit_breaker_state, circuit_breaker_transitions_total, circuit_breaker_rejected_total, cache_requests_total, cache_errors_total, partner_requests_total, quotation_responses_total")
+    Component(client, "Partner HTTP Client", "internal/partner/client.go", "HTTP client; the 2.5 s deadline is the decorator context [Proposal]")
+    Component(metrics, "Business Telemetry", "internal/resilience [Proposal]", "circuit_breaker_state, circuit_breaker_transitions_total, partner_requests_total outcome rejected, cache_requests_total, cache_errors_total, quotation_responses_total")
   }
 
   ContainerDb(redis, "redis", "Redis :6379", "Per-partner quote cache")
@@ -497,7 +513,7 @@ C4Component
   Rel(handler, service, "Quote(ctx, tenant, req)")
   Rel(service, wrapper, "Quote per partner", "Quoter interface")
   Rel(wrapper, cache, "1. Lookup / store with tenant key")
-  Rel(cache, redis, "GET / SETEX 300", "Redis TCP :6379")
+  Rel(cache, redis, "GET / SETEX min(300, valid_for_seconds)", "Redis TCP :6379")
   Rel(wrapper, breaker, "2. Allow() on cache miss only")
   Rel(breaker, client, "3. Execute if closed or half-open probe")
   Rel(client, partners, "POST /quotes (2.5 s timeout)", "HTTP/JSON")
@@ -549,7 +565,7 @@ Because breaker state lives in process memory (zero external coordination depend
 
 ### 5.2 PoC Code Structure and Wiring *(TODO — Post-PoC)*
 
-> **TODO:** Document final package layout under `internal/resilience`, exact `cmd/quotation-api/main.go` wiring (`WithCache`, `WithFallback`, optional `WithParallel`), environment variables, and final metric/JSON field names after PoC implementation.
+> **TODO:** Document final package layout under `internal/resilience`, exact `cmd/quotation-api/main.go` wiring (`WithCache`, `WithFallback`, optional `WithParallel`), and environment variables after PoC implementation. Metric names are already frozen in §4.3; they are not TBD. JSON field names proposed in §4.5 stay as designed unless a later decision changes them.
 
 ### 5.3 Verification, Tests, and Evidence Matrix *(TODO — Post-PoC)*
 
@@ -559,7 +575,7 @@ Because breaker state lives in process memory (zero external coordination depend
 
 ## 6. Operations and Change Management *(Skeleton — TODO)*
 
-> **TODO (post-PoC):** Complete operational runbooks, SLO alert rules (aligned exclusively with the frozen metrics in §4.3: `circuit_breaker_state`, `circuit_breaker_transitions_total`, `circuit_breaker_rejected_total`, `http_client_request_duration_seconds`, `partner_requests_total`, `cache_requests_total`, `cache_errors_total`, `quotation_responses_total`), secret rotation procedures, and change management workflows for tuning TTL, breaker thresholds, and onboarding new partner insurers.
+> **TODO (post-PoC):** Complete operational runbooks, SLO alert rules (aligned exclusively with the frozen metrics in §4.3: `circuit_breaker_state`, `circuit_breaker_transitions_total`, `http_client_request_duration_seconds`, `partner_requests_total`, `cache_requests_total`, `cache_errors_total`, `quotation_responses_total`), secret rotation procedures, and change management workflows for tuning TTL, breaker thresholds, and onboarding new partner insurers.
 
 ---
 
@@ -582,7 +598,7 @@ All cloud resources in this section are **production design proposals**, not pro
 | Data Class | RPO | RTO | Justification |
 |---|---|---|---|
 | **Audit trail** (SUSEP, 5 years, non-rewritable) | Local: **0** (synchronous write to WORM before responding). Regional: **≤ 15 min** (with replication lag alert) | **≤ 4 h** on full region loss | Losing audit records is a regulatory violation (`docs/guia-sad.md`). Regional 15 min RPO relies on Object Replication priority SLA (99% within 15 min). |
-| **Redis cache** | **Full loss acceptable** (ephemeral, reconstructible) | **≤ 5 min** on replica failover; **≤ 15 min** on total loss (API fails open to partners) | Cache loss impacts cost and latency, not compliance. No cross-region replication and no disk snapshots (RDB/AOF) so the 300 s TTL remains the strict LGPD disposal boundary. |
+| **Redis cache** | **Full loss acceptable** (ephemeral, reconstructible) | **≤ 5 min** on replica failover; **≤ 15 min** on total loss (API fails open to partners) | Cache loss impacts cost and latency, not compliance. No cross-region replication and no disk snapshots (RDB/AOF) so the cache TTL `min(300 s, valid_for_seconds)` remains the strict LGPD disposal boundary. |
 | **Configuration & secrets** | **Last commit** / last replicated secret version | **≤ 4 h** | Stored in Git repository and replicated secret store (Key Vault) in DR region. |
 | **Telemetry (metrics & traces)** | **Loss acceptable** in affected zone/region | **≤ 4 h** | Operational data, not business or regulatory data. |
 | **Circuit breaker state** | **N/A** (in-process memory) | Replica restart | Every new process starts with a clean closed breaker state (§4.9). |
