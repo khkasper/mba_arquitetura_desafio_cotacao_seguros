@@ -21,16 +21,20 @@ const (
 // Classify maps a partner call result to an Outcome.
 //
 // Design decision: a nil error is success even if the parent context is already
-// done. Recorded decision: if the call returned an error and the parent context
-// is canceled or its deadline has passed, the outcome is canceled and is not a
-// breaker failure. Otherwise a net.Error with Timeout()==true is timeout, and
-// every other error, including HTTP 5xx, is error.
+// done. A typed-nil error is treated as error, not success. Recorded decision:
+// if the call returned an error and the parent context is canceled or its
+// deadline has passed, the outcome is canceled and is not a breaker failure.
+// Otherwise a net.Error with Timeout()==true is timeout, and every other error,
+// including HTTP 5xx, is error.
 func Classify(ctx context.Context, err error) Outcome {
-	if err == nil || isTypedNil(err) {
+	if err == nil {
 		return OutcomeSuccess
 	}
 	if ctx != nil && ctx.Err() != nil {
 		return OutcomeCanceled
+	}
+	if isTypedNil(err) {
+		return OutcomeError
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
