@@ -8,8 +8,8 @@ with the stack up, before any make down):
     --data-urlencode 'service=quotation-api' \
     --data-urlencode 'operation=POST /quotes' \
     --data-urlencode 'lookback=1h' \
-    --data-urlencode 'start=<run window start, microseconds>' \
-    --data-urlencode 'end=<shortly after the run, microseconds>' \
+    --data-urlencode 'start=1798730130000000' \   # 2026-12-31 15:15:30 UTC
+    --data-urlencode 'end=<export time + 60 s, in microseconds>' \
     --data-urlencode 'limit=1000' -o jaeger-traces-post-quotes.json
 
 Traces exported: 210 (the loadgen sent 10 baseline + 200 load = 210 requests).
