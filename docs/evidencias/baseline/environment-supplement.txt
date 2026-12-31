@@ -1,0 +1,23 @@
+Captured: 2026-12-31 12:27:58 -03 (America/Sao_Paulo)
+
+$ docker compose exec -T redis redis-server --version
+Redis server v=7.4.12 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=6d565d4e3893fa59
+
+$ docker compose exec -T redis redis-cli INFO server | grep redis_version
+redis_version:7.4.12
+
+$ docker buildx version
+docker: unknown command: docker buildx
+
+$ docker image inspect (image | image ID | digest of that repository | architecture)
+mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest | id=sha256:4b8658d23a763372884992636d0d21c35c87537ee5e23ce641d947cd33b837bd | digest=mba_arquitetura_desafio_cotacao_seguros-quotation-api@sha256:4b8658d23a763372884992636d0d21c35c87537ee5e23ce641d947cd33b837bd | linux/arm64 | builder=classic
+mba_arquitetura_desafio_cotacao_seguros-partner-slow:latest | id=sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | digest=mba_arquitetura_desafio_cotacao_seguros-partner-slow@sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | linux/arm64 | builder=classic
+mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest | id=sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | digest=mba_arquitetura_desafio_cotacao_seguros-partner-flaky@sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | linux/arm64 | builder=classic
+mba_arquitetura_desafio_cotacao_seguros-partner-degrading:latest | id=sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | digest=mba_arquitetura_desafio_cotacao_seguros-partner-degrading@sha256:7a6fb010da3ce4b7c4e03b98c1cc968a62b7181904bc04227e221a938599d14c | linux/arm64 | builder=classic
+mba_arquitetura_desafio_cotacao_seguros-loadgen:latest | id=sha256:edd9bc90b86dd1e48d0c8cbaa5ac1475b58432c531a7387ec754d0967278fe99 | digest=mba_arquitetura_desafio_cotacao_seguros-loadgen@sha256:edd9bc90b86dd1e48d0c8cbaa5ac1475b58432c531a7387ec754d0967278fe99 | linux/arm64 | builder=classic
+jaegertracing/all-in-one:1.65.0 | id=sha256:12fa17a231abded2c3b5b715bd252a043678495c588cbe772173991fbdcdf7c8 | digest=jaegertracing/all-in-one@sha256:12fa17a231abded2c3b5b715bd252a043678495c588cbe772173991fbdcdf7c8 | linux/arm64 | builder=-
+otel/opentelemetry-collector-contrib:0.116.1 | id=sha256:d0ebf65280da2e1b1491d1b93648281afd353d4b9ea19160090303cec9a233bd | digest=otel/opentelemetry-collector-contrib@sha256:d0ebf65280da2e1b1491d1b93648281afd353d4b9ea19160090303cec9a233bd | linux/arm64 | builder=-
+prom/prometheus:v3.1.0 | id=sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 | digest=prom/prometheus@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 | linux/arm64 | builder=-
+redis:7-alpine | id=sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe | digest=redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe | linux/arm64 | builder=-
+golang:1.25-alpine | id=sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 | digest=golang@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 | linux/arm64 | builder=-
+alpine:3.20 | id=sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc | digest=alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc | linux/arm64 | builder=-

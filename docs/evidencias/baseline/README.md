@@ -9,9 +9,34 @@ commit, with the standard load and the default partner profiles.
 - Run: started 2026-12-31 12:15:15 and finished 12:17:10 America/Sao_Paulo (UTC-3), exit code 0 ([run-times.txt](run-times.txt)).
 - Environment: see [environment.md](environment.md).
 
+## Measurement command
+
+This is the measurement part of the command that was actually run, split into lines. It ran in the repository after loading the shell profile and recording the Git state. The complete original command line is in [run-times.txt](run-times.txt).
+
+```sh
+START=$(date '+%Y-%m-%d %H:%M:%S %Z')
+echo "START $START"
+( make down && make reproduce ) > /tmp/baseline-plan6/reproduce.txt 2>&1
+RC=$?
+END=$(date '+%Y-%m-%d %H:%M:%S %Z')
+echo "END $END exit=$RC"
+printf 'start: %s\nend: %s\nexit: %s\n' "$START" "$END" "$RC" > /tmp/baseline-plan6/run-times.txt
+cat /tmp/baseline-plan6/reproduce.txt
+```
+
+The subshell redirected both standard output and standard error of `make down` and `make reproduce` to the same file, and `RC` captured the exit code. This baseline did not use `tee`.
+
+From the "after" measurement onward, the command will be:
+
+```sh
+bash -c 'set -o pipefail; { make down && make reproduce; } 2>&1 | tee /tmp/after-reproduce.txt'
+```
+
+The braces capture both steps, and `pipefail` preserves a failure of either step. For later runs, wait at least 20-30 seconds after the load ends so that the last metrics are exported, end the Prometheus query range at the current time, and export everything before `make down`.
+
 ## Results from the loadgen (client-side)
 
-Source: [make-down-and-reproduce-before.txt](make-down-and-reproduce-before.txt), the complete output saved with `tee`.
+Source: [make-down-and-reproduce-before.txt](make-down-and-reproduce-before.txt), the complete output saved by shell redirection (see [Measurement command](#measurement-command)).
 
 | Phase | Requests | In flight | Window (UTC) | Success | p50 | p95 | p99 | max | Throughput | Failures |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -59,8 +84,36 @@ Declarations:
 - The Prometheus chart with `[5m]` **includes the 10 baseline requests** together with the 200 load requests.
 - Prometheus measures **server-side**; the loadgen measures **client-side**. The Prometheus values are histogram interpolations over the `[5m]` range, so they differ from the loadgen percentiles. The official values are the loadgen ones above.
 - Why the Prometheus p95 (about 9.70s) is higher than the loadgen p95 (8.01s): the server histogram `http_server_request_duration_seconds` has buckets at 5, 7.5 and 10 seconds. Most load-phase requests took between 6 and 8.1 seconds, so they fall in the 5-7.5 and 7.5-10 buckets, and `histogram_quantile` interpolates linearly inside the 7.5-10 bucket, placing the 95th percentile near its upper edge. The loadgen computes an exact nearest-rank percentile over the raw durations. The `[5m]` range also mixes in the 10 baseline requests. The Jaeger root spans (control comparison above) confirm the exact server-side p95 is 8009 ms.
+- Metric export: the API exports metrics every 10 seconds, and Prometheus scrapes every 5 seconds.
+- Both charts use a fixed y-axis from 0 to 12 seconds, which later measurement stages reuse so that the "before" and "after" charts share the same scale. They are rendered with Matplotlib by [../scripts/plot_prometheus.py](../scripts/plot_prometheus.py); the command is in [prometheus-queries.txt](prometheus-queries.txt).
 - Export time: the Prometheus queries ran at about 12:17:21 -03, after the run ended; the points after that time repeat the last scraped sample (see `prometheus-queries.txt`).
 - No Prometheus UI screenshot was taken: the evidence is the API export plus the chart rendered from it, with the query and the window in the chart itself. A UI screenshot can be added later if wanted.
+
+### Request counts recorded by Prometheus
+
+The API exports metrics every **10 seconds** (`metricInterval` in `internal/platform/telemetry.go`), and Prometheus scrapes every **5 seconds** (`deploy/prometheus/prometheus.yml`). This delay explains why the first Prometheus point appears after the first requests and why the values keep changing shortly after the load ends.
+
+The following instant queries were evaluated at `time=1798730250` (2026-12-31 12:17:30 America/Sao_Paulo, 15:17:30 UTC). That is 20 seconds after the run ended (12:17:10) and before the separate `POST /quotes` check (12:19:03). They were exported at 12:27:58 from the same stack, which had not been taken down. The exact commands and queries are in [prometheus-queries.txt](prometheus-queries.txt).
+
+POST /quotes responses by HTTP status ([prometheus-server-counts.json](prometheus-server-counts.json)):
+
+| HTTP status | Responses |
+|---|---|
+| 200 | 125 |
+| 502 | 85 |
+| Total | 210 |
+
+These counts match the loadgen output: 5 + 120 = 125 successes and 5 + 80 = 85 failures.
+
+Calls to the partners, grouped by `server_address` and `server_port` ([prometheus-partner-counts.json](prometheus-partner-counts.json)):
+
+| Partner | Calls |
+|---|---|
+| partner-slow:8080 | 210 |
+| partner-flaky:8080 | 210 |
+| partner-degrading:8080 | 125 |
+
+partner-degrading received only the 125 requests that did not fail at partner-flaky. Grouping by address and port also separates the partners when the API runs on the host, where they are `localhost:9001` to `localhost:9003`. The corresponding p95 per partner is in [prometheus-p95-per-partner-server-port.json](prometheus-p95-per-partner-server-port.json).
 
 ## Jaeger: traces of POST /quotes
 
@@ -95,9 +148,9 @@ Smoke numbers at the base commit: 3 consecutive failures opens on request 9; 5 c
 | File | Content |
 |---|---|
 | make-down-and-reproduce-before.txt | Complete raw output of `make down && make reproduce` |
-| run-times.txt | Start and end time of the run and exit code |
+| run-times.txt | Start and end time of the run, exit code, exact command run and command for later runs |
 | pre-measurement-state.txt | Commit and clean working tree before the measurement |
-| environment.md, environment-raw.txt | Machine, tool versions, images, commit and times |
+| environment.md, environment-raw.txt, environment-supplement.txt | Machine, tool versions, builder, Redis version, images, image IDs and digests, commit and times |
 | make-smoke.txt, make-test.txt | Smoke and test output at the base commit |
 | make-ps.txt, post-quotes-check.txt | Services after the run and a `POST /quotes` call |
 | docker-compose-images.txt | `docker compose images` |

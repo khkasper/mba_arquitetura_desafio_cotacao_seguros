@@ -35,3 +35,43 @@ filter is therefore equivalent to the runbook query without a filter.
 Charts rendered from these files:
   prometheus-p95-post-quotes.png           p95 of POST /quotes
   prometheus-p50-p95-p99-post-quotes.png   p50, p95 and p99 of POST /quotes
+
+Metric export interval
+The OpenTelemetry SDK in the API exports metrics every 10 seconds
+(internal/platform/telemetry.go). Prometheus scrapes every 5 seconds
+(deploy/prometheus/prometheus.yml).
+
+Additional instant queries
+Evaluation time: 1798730250 = 2026-12-31 15:17:30 UTC = 12:17:30 America/Sao_Paulo.
+Exported: 2026-12-31 12:27:58 America/Sao_Paulo, same stack still up.
+This evaluation time is after the run ended (12:17:10) and before the separate
+POST /quotes check (12:19:03).
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=sum by (http_response_status_code) (http_server_request_duration_seconds_count{job="quotation-api",http_route="/quotes",http_request_method="POST"})' \
+  -o prometheus-server-counts.json
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})' \
+  -o prometheus-partner-counts.json
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))' \
+  -o prometheus-p95-per-partner-server-port.json
+
+prometheus-p95-per-partner.json keeps the original runbook query, grouped by server_address.
+prometheus-partner-counts.json and prometheus-p95-per-partner-server-port.json group by
+server_address and server_port, so the queries also separate the partners when the API runs
+on the host (localhost:9001-9003).
+
+Chart rendering
+Both charts use a fixed y-axis from 0 to 12 seconds, shared by all measurement stages.
+Requires matplotlib. From the repository root:
+python3 docs/evidencias/scripts/plot_prometheus.py docs/evidencias/baseline \
+  --loadgen make-down-and-reproduce-before.txt \
+  --title "Baseline (stage 1, 'before')" \
+  --start 1798730130 --end 1798730340 \
+  --captured "about 12:17:21"

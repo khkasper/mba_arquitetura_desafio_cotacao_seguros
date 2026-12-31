@@ -1,3 +1,12 @@
 start: 2026-12-31 12:15:15 -03
 end: 2026-12-31 12:17:10 -03
 exit: 0
+
+Exact command that was run (recorded afterwards from the execution log):
+source ~/.zprofile 2>/dev/null; source ~/.zshrc 2>/dev/null; set -o pipefail; cd ~/Projects/mba_arquitetura_desafio_cotacao_seguros && { echo "HEAD before: $(git rev-parse HEAD)"; echo "branch: $(git branch --show-current)"; echo "git status --porcelain (empty = clean):"; git status --porcelain; echo "git diff --stat HEAD (empty = no change):"; git diff --stat HEAD; } > /tmp/baseline-plan6/pre-measurement-state.txt 2>&1; cat /tmp/baseline-plan6/pre-measurement-state.txt; START=$(date '+%Y-%m-%d %H:%M:%S %Z'); echo "START $START"; ( make down && make reproduce ) > /tmp/baseline-plan6/reproduce.txt 2>&1; RC=$?; END=$(date '+%Y-%m-%d %H:%M:%S %Z'); echo "END $END exit=$RC"; printf 'start: %s\nend: %s\nexit: %s\n' "$START" "$END" "$RC" > /tmp/baseline-plan6/run-times.txt; cat /tmp/baseline-plan6/reproduce.txt
+
+The output file /tmp/baseline-plan6/reproduce.txt was later copied here unchanged as
+make-down-and-reproduce-before.txt. The baseline used shell redirection, not tee.
+
+From the "after" measurement onward, the command will be:
+bash -c 'set -o pipefail; { make down && make reproduce; } 2>&1 | tee /tmp/after-reproduce.txt'
