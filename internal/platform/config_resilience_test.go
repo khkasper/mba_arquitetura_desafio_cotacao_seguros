@@ -152,6 +152,10 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis addr trailing whitespace", "REDIS_ADDR", "redis:6379 "},
 		{"redis addr userinfo host", "REDIS_ADDR", "s3cr3t@localhost:6379"},
 		{"redis addr host with slash", "REDIS_ADDR", "redis/cache:6379"},
+		{"redis addr percent-encoded credentials", "REDIS_ADDR", "user%3Asecret%40localhost:6379"},
+		{"redis addr bracketed percent-encoded credentials", "REDIS_ADDR", "[user%3Asecret%40localhost]:6379"},
+		{"redis addr double-encoded credentials", "REDIS_ADDR", "user%253Asecret%2540localhost:6379"},
+		{"redis addr query password", "REDIS_ADDR", "localhost:6379?password=secret"},
 	}
 
 	for _, tc := range cases {
@@ -164,15 +168,15 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 			if !strings.Contains(msg, tc.key) {
 				t.Errorf("error %q does not name %s", msg, tc.key)
 			}
-			wantValue := fmt.Sprintf("%q", tc.value)
-			if tc.key == "REDIS_ADDR" && (strings.ContainsAny(tc.value, "@/") || strings.Contains(tc.value, "://")) {
-				wantValue = `"<redacted>"`
-				if strings.Contains(msg, tc.value) {
-					t.Errorf("error %q echoes a credential-like REDIS_ADDR", msg)
+			if tc.key == "REDIS_ADDR" {
+				if msg != "REDIS_ADDR: invalid value (expected host:port)" {
+					t.Errorf("error %q, want generic REDIS_ADDR validation message", msg)
 				}
-			}
-			if !strings.Contains(msg, wantValue) {
-				t.Errorf("error %q does not include received value %s", msg, wantValue)
+				if strings.Contains(msg, tc.value) {
+					t.Errorf("error %q echoes the REDIS_ADDR value", msg)
+				}
+			} else if !strings.Contains(msg, fmt.Sprintf("%q", tc.value)) {
+				t.Errorf("error %q does not include received value %q", msg, tc.value)
 			}
 		})
 	}
@@ -194,6 +198,10 @@ func TestInvalidRedisAddrRedactsCredentialLikeValues(t *testing.T) {
 		"user:secret@localhost:6379",
 		"s3cr3t@localhost:6379",
 		"redis/cache:6379",
+		"user%3Asecret%40localhost:6379",
+		"[user%3Asecret%40localhost]:6379",
+		"user%253Asecret%2540localhost:6379",
+		"localhost:6379?password=secret",
 		" redis://localhost:6379",
 	} {
 		t.Run(value, func(t *testing.T) {
@@ -202,13 +210,10 @@ func TestInvalidRedisAddrRedactsCredentialLikeValues(t *testing.T) {
 				t.Fatalf("REDIS_ADDR=%q was accepted", value)
 			}
 			msg := err.Error()
-			if !strings.Contains(msg, "REDIS_ADDR") {
-				t.Errorf("error %q does not name REDIS_ADDR", msg)
+			if msg != "REDIS_ADDR: invalid value (expected host:port)" {
+				t.Errorf("error %q, want generic REDIS_ADDR validation message", msg)
 			}
-			if !strings.Contains(msg, "<redacted>") {
-				t.Errorf("error %q does not redact the received value", msg)
-			}
-			if strings.Contains(msg, value) || strings.Contains(msg, "secret") || strings.Contains(msg, "s3cr3t") || strings.Contains(msg, "redis://") || strings.Contains(msg, "redis/cache") {
+			if strings.Contains(msg, value) || strings.Contains(msg, "secret") || strings.Contains(msg, "s3cr3t") || strings.Contains(msg, "password") {
 				t.Errorf("error %q echoes a credential-like REDIS_ADDR", msg)
 			}
 		})

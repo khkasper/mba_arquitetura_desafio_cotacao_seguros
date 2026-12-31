@@ -124,21 +124,67 @@ func parsePositiveInt(env func(string) string, key, fallback string) (int, error
 
 func parseRedisAddr(env func(string) string) (string, error) {
 	raw := text(env, "REDIS_ADDR", defaultRedisAddr)
-	shown := redisAddrForError(raw)
 	if raw != strings.TrimSpace(raw) {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
+		return "", invalidRedisAddr()
 	}
 	host, port, err := net.SplitHostPort(raw)
-	if err != nil || strings.TrimSpace(host) == "" || port == "" {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
+	if err != nil || host == "" || !validRedisPort(port) {
+		return "", invalidRedisAddr()
 	}
-	if strings.ContainsAny(host, "@/") || strings.Contains(raw, "://") {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", "<redacted>")
-	}
-	if !validRedisPort(port) {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
+	if strings.HasPrefix(raw, "[") {
+		if !validBracketedIPv6(host) {
+			return "", invalidRedisAddr()
+		}
+	} else if !validRedisHostname(host) {
+		return "", invalidRedisAddr()
 	}
 	return raw, nil
+}
+
+func invalidRedisAddr() error {
+	return fmt.Errorf("REDIS_ADDR: invalid value (expected host:port)")
+}
+
+func validRedisHostname(host string) bool {
+	if host == "" {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validBracketedIPv6(host string) bool {
+	addr, zone, hasZone := strings.Cut(host, "%")
+	if addr == "" {
+		return false
+	}
+	for i := 0; i < len(addr); i++ {
+		c := addr[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.' {
+			continue
+		}
+		return false
+	}
+	if !hasZone {
+		return true
+	}
+	if zone == "" {
+		return false
+	}
+	for i := 0; i < len(zone); i++ {
+		c := zone[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func validRedisPort(port string) bool {
@@ -152,13 +198,6 @@ func validRedisPort(port string) bool {
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n >= 1 && n <= 65535
-}
-
-func redisAddrForError(raw string) string {
-	if strings.ContainsAny(raw, "@/") || strings.Contains(raw, "://") {
-		return "<redacted>"
-	}
-	return raw
 }
 
 func parseTelemetry(env func(string) string) (Telemetry, error) {
