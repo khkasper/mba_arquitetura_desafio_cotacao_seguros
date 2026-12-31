@@ -76,6 +76,9 @@ func TestClassifyPartnerCallOutcomes(t *testing.T) {
 				if errors.As(err, &urlErr) {
 					t.Fatalf("body-read timeout %v unexpectedly unwraps to *url.Error", err)
 				}
+				if got := Classify(ctx, err); got != OutcomeTimeout {
+					t.Fatalf("Classify=%q, want %q for body-read timeout %v", got, OutcomeTimeout, err)
+				}
 				return ctx, err
 			},
 			want: OutcomeTimeout,
@@ -131,6 +134,17 @@ func TestClassifyPartnerCallOutcomes(t *testing.T) {
 				if err == nil {
 					t.Fatal("expired parent deadline was treated as success")
 				}
+				return ctx, err
+			},
+			want: OutcomeCanceled,
+		},
+		{
+			name: "generic error with done parent context",
+			run: func(t *testing.T) (context.Context, error) {
+				t.Helper()
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				err := &Error{Partner: "partner-flaky", Status: http.StatusServiceUnavailable, Reason: "partner replied 503"}
 				return ctx, err
 			},
 			want: OutcomeCanceled,
