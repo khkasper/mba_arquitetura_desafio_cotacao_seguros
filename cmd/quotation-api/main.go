@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -17,10 +19,22 @@ import (
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/quotation"
 )
 
-func main() {
-	cfg, err := platform.LoadConfig(platform.Environment())
+func loadStartupConfig(env func(string) string) (platform.Config, error) {
+	cfg, err := platform.LoadConfig(env)
 	if err != nil {
-		log.Fatalf("invalid configuration: %v", err)
+		return platform.Config{}, fmt.Errorf("invalid configuration: %w", err)
+	}
+	return cfg, nil
+}
+
+func formatBootSeconds(d time.Duration) string {
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s"
+}
+
+func main() {
+	cfg, err := loadStartupConfig(platform.Environment())
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	ctx, stopListening := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -39,6 +53,7 @@ func main() {
 		DialTimeout:           cfg.RedisTimeout,
 		ReadTimeout:           cfg.RedisTimeout,
 		WriteTimeout:          cfg.RedisTimeout,
+		PoolTimeout:           cfg.RedisTimeout,
 		ContextTimeoutEnabled: true,
 	})
 	defer func() {
@@ -47,9 +62,9 @@ func main() {
 		}
 	}()
 
-	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%ds redis_timeout=%s redis_addr=%s",
+	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%s redis_timeout=%s redis_addr=%s",
 		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
-		int(cfg.CacheTTLCeiling/time.Second), cfg.RedisTimeout, cfg.RedisAddr)
+		formatBootSeconds(cfg.CacheTTLCeiling), cfg.RedisTimeout, cfg.RedisAddr)
 
 	api := quotation.NewAPI(
 		quotation.NewService(cfg.Partners, partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))),

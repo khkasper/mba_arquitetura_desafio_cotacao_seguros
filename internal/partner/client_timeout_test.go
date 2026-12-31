@@ -36,12 +36,12 @@ func TestNewClientWithTimeoutIgnoresNonPositiveValues(t *testing.T) {
 }
 
 func TestQuoteTransportTimeoutIsANetTimeout(t *testing.T) {
-	p, closeServer := testPartner(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(200 * time.Millisecond)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"quote_id":"q-1","premium_cents":1,"currency":"BRL","coverage_cents":1,"valid_for_seconds":300}`))
+	release := make(chan struct{})
+	p, closeServer := testPartner(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		<-release
 	}))
 	defer closeServer()
+	defer close(release)
 
 	_, err := NewClient(WithTimeout(50*time.Millisecond)).Quote(context.Background(), p, map[string]string{})
 	assertPartnerTimeout(t, err, p.Name)
@@ -53,16 +53,17 @@ func TestQuoteTransportTimeoutIsANetTimeout(t *testing.T) {
 }
 
 func TestQuoteBodyReadTimeoutIsANetTimeout(t *testing.T) {
+	release := make(chan struct{})
 	p, closeServer := testPartner(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
-		time.Sleep(200 * time.Millisecond)
-		_, _ = w.Write([]byte(`{"quote_id":"q-1","premium_cents":1,"currency":"BRL","coverage_cents":1,"valid_for_seconds":300}`))
+		<-release
 	}))
 	defer closeServer()
+	defer close(release)
 
 	_, err := NewClient(WithTimeout(50*time.Millisecond)).Quote(context.Background(), p, map[string]string{})
 	assertPartnerTimeout(t, err, p.Name)

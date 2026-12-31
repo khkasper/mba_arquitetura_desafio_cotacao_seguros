@@ -55,7 +55,8 @@ services:
       partner-degrading:
         condition: service_healthy
       redis:
-        condition: service_healthy
+        condition: service_started
+        required: false
       # service_started, e nao service_healthy: o exportador conecta preguicosamente e reconecta
       # sozinho. Amarrar a API a saude do Collector seria dar a observabilidade o poder de derrubar
       # o que ela deveria so observar.

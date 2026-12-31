@@ -124,15 +124,38 @@ func parsePositiveInt(env func(string) string, key, fallback string) (int, error
 
 func parseRedisAddr(env func(string) string) (string, error) {
 	raw := text(env, "REDIS_ADDR", defaultRedisAddr)
-	host, port, err := net.SplitHostPort(raw)
-	if err != nil || host == "" || port == "" {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", raw)
+	shown := redisAddrForError(raw)
+	if raw != strings.TrimSpace(raw) {
+		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", raw)
+	host, port, err := net.SplitHostPort(raw)
+	if err != nil || strings.TrimSpace(host) == "" || port == "" {
+		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
+	}
+	if !validRedisPort(port) {
+		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
 	}
 	return raw, nil
+}
+
+func validRedisPort(port string) bool {
+	if port == "" || (len(port) > 1 && port[0] == '0') {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+func redisAddrForError(raw string) string {
+	if strings.Contains(raw, "@") || strings.Contains(raw, "://") {
+		return "<redacted>"
+	}
+	return raw
 }
 
 func parseTelemetry(env func(string) string) (Telemetry, error) {

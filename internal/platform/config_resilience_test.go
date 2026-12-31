@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,7 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"partner timeout zero", "PARTNER_TIMEOUT", "0s"},
 		{"partner timeout negative", "PARTNER_TIMEOUT", "-1s"},
 		{"partner timeout above max", "PARTNER_TIMEOUT", "5.1s"},
+		{"partner timeout just above max", "PARTNER_TIMEOUT", "5001ms"},
 		{"breaker threshold non-numeric", "BREAKER_FAILURE_THRESHOLD", "three"},
 		{"breaker threshold zero", "BREAKER_FAILURE_THRESHOLD", "0"},
 		{"breaker threshold negative", "BREAKER_FAILURE_THRESHOLD", "-1"},
@@ -138,10 +140,16 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis timeout above max", "REDIS_TIMEOUT", "501ms"},
 		{"redis addr missing port", "REDIS_ADDR", "localhost"},
 		{"redis addr missing host", "REDIS_ADDR", ":6379"},
+		{"redis addr empty port", "REDIS_ADDR", "localhost:"},
 		{"redis addr not host:port", "REDIS_ADDR", "not-a-host-port"},
 		{"redis addr non-numeric port", "REDIS_ADDR", "localhost:abc"},
 		{"redis addr port zero", "REDIS_ADDR", "redis:0"},
 		{"redis addr port out of range", "REDIS_ADDR", "redis:70000"},
+		{"redis addr signed port", "REDIS_ADDR", "redis:+6379"},
+		{"redis addr leading-zero port", "REDIS_ADDR", "redis:06379"},
+		{"redis addr whitespace host", "REDIS_ADDR", " :6379"},
+		{"redis addr leading whitespace", "REDIS_ADDR", " redis:6379"},
+		{"redis addr trailing whitespace", "REDIS_ADDR", "redis:6379 "},
 	}
 
 	for _, tc := range cases {
@@ -154,7 +162,7 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 			if !strings.Contains(msg, tc.key) {
 				t.Errorf("error %q does not name %s", msg, tc.key)
 			}
-			if !strings.Contains(msg, tc.value) {
+			if !strings.Contains(msg, fmt.Sprintf("%q", tc.value)) {
 				t.Errorf("error %q does not include received value %q", msg, tc.value)
 			}
 		})
@@ -168,6 +176,41 @@ func TestCacheTTLCeilingAtTheSADMaximumIsAccepted(t *testing.T) {
 	}
 	if cfg.CacheTTLCeiling != 300*time.Second {
 		t.Errorf("CacheTTLCeiling %s, want 300s", cfg.CacheTTLCeiling)
+	}
+}
+
+func TestInvalidRedisAddrRedactsCredentialLikeValues(t *testing.T) {
+	for _, value := range []string{
+		"redis://localhost:6379",
+		"user:secret@localhost:6379",
+		" redis://localhost:6379",
+	} {
+		t.Run(value, func(t *testing.T) {
+			_, err := LoadConfig(env(map[string]string{"REDIS_ADDR": value}))
+			if err == nil {
+				t.Fatalf("REDIS_ADDR=%q was accepted", value)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "REDIS_ADDR") {
+				t.Errorf("error %q does not name REDIS_ADDR", msg)
+			}
+			if !strings.Contains(msg, "<redacted>") {
+				t.Errorf("error %q does not redact the received value", msg)
+			}
+			if strings.Contains(msg, value) || strings.Contains(msg, "secret") || strings.Contains(msg, "redis://") {
+				t.Errorf("error %q echoes a credential-like REDIS_ADDR", msg)
+			}
+		})
+	}
+}
+
+func TestRedisAddrAcceptsIPv6HostPort(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{"REDIS_ADDR": "[::1]:6379"}))
+	if err != nil {
+		t.Fatalf("REDIS_ADDR=[::1]:6379: %v", err)
+	}
+	if cfg.RedisAddr != "[::1]:6379" {
+		t.Errorf("RedisAddr %q, want [::1]:6379", cfg.RedisAddr)
 	}
 }
 
