@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"server_address":"partner-degrading","server_port":"8080"},"value":[1798730250,"125"]},{"metric":{"server_address":"partner-flaky","server_port":"8080"},"value":[1798730250,"210"]},{"metric":{"server_address":"partner-slow","server_port":"8080"},"value":[1798730250,"210"]}]}}

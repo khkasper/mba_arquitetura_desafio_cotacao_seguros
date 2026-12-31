@@ -1,0 +1,78 @@
+Prometheus queries used for the baseline (stage 1, "before")
+=============================================================
+
+All queries were run through the Prometheus HTTP API on the student's own Mac while the stack was up,
+before any make down:
+
+  curl -s -G 'http://localhost:9090/api/v1/query_range' \
+    --data-urlencode 'query=<PromQL>' \
+    --data-urlencode 'start=1798730130' \
+    --data-urlencode 'end=1798730340' \
+    --data-urlencode 'step=5' -o <file>.json
+
+Window: start 1798730130 = 2026-12-31 15:15:30 UTC = 12:15:30 America/Sao_Paulo
+        end   1798730340 = 2026-12-31 15:19:00 UTC = 12:19:00 America/Sao_Paulo
+        step 5s
+Export time: the query_range calls ran at about 2026-12-31 12:17:21 -03 (15:17:21 UTC),
+after the run ended (12:17:10 -03). The requested end (12:19:00) was in the future at that
+moment, so the points after about 12:17:21 carry no new data: with no new samples, the [5m]
+series roughly repeat their last value, while the [1m] series drift and then become NaN as the
+1-minute window empties.
+Range selector: [5m] for the POST /quotes charts (the chart evidence declares the [5m] window);
+[1m] for the runbook queries kept as complementary data.
+
+File                                          PromQL
+prometheus-p95-post-quotes.json               histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route="/quotes",http_request_method="POST"}[5m])))
+prometheus-p50-post-quotes.json               histogram_quantile(0.50, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route="/quotes",http_request_method="POST"}[5m])))
+prometheus-p99-post-quotes.json               histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route="/quotes",http_request_method="POST"}[5m])))
+prometheus-p95-runbook-1m.json                histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[1m])))
+prometheus-p95-per-partner.json               histogram_quantile(0.95, sum by (server_address, le) (rate(http_client_request_duration_seconds_bucket[1m])))
+prometheus-partner-flaky-by-status.json       sum by (http_response_status_code) (rate(http_client_request_duration_seconds_count{server_address="partner-flaky"}[1m]))
+
+The only server route recorded by http_server_request_duration_seconds is POST /quotes
+(http_route="/quotes"); /healthz is excluded from tracing and metrics by the starter. The route
+filter is therefore equivalent to the runbook query without a filter.
+
+Charts rendered from these files:
+  prometheus-p95-post-quotes.png           p95 of POST /quotes
+  prometheus-p50-p95-p99-post-quotes.png   p50, p95 and p99 of POST /quotes
+
+Metric export interval
+The OpenTelemetry SDK in the API exports metrics every 10 seconds
+(internal/platform/telemetry.go). Prometheus scrapes every 5 seconds
+(deploy/prometheus/prometheus.yml).
+
+Additional instant queries
+Evaluation time: 1798730250 = 2026-12-31 15:17:30 UTC = 12:17:30 America/Sao_Paulo.
+Exported: 2026-12-31 12:27:58 America/Sao_Paulo, same stack still up.
+This evaluation time is after the run ended (12:17:10) and before the separate
+POST /quotes check (12:19:03).
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=sum by (http_response_status_code) (http_server_request_duration_seconds_count{job="quotation-api",http_route="/quotes",http_request_method="POST"})' \
+  -o prometheus-server-counts.json
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})' \
+  -o prometheus-partner-counts.json
+
+curl -sG http://localhost:9090/api/v1/query \
+  --data-urlencode 'time=1798730250' \
+  --data-urlencode 'query=histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))' \
+  -o prometheus-p95-per-partner-server-port.json
+
+prometheus-p95-per-partner.json keeps the original runbook query, grouped by server_address.
+prometheus-partner-counts.json and prometheus-p95-per-partner-server-port.json group by
+server_address and server_port, so the queries also separate the partners when the API runs
+on the host (localhost:9001-9003).
+
+Chart rendering
+Both charts use a fixed y-axis from 0 to 12 seconds, shared by all measurement stages.
+Requires matplotlib. From the repository root:
+python3 docs/evidencias/scripts/plot_prometheus.py docs/evidencias/baseline \
+  --loadgen make-down-and-reproduce-before.txt \
+  --title "Baseline (stage 1, 'before')" \
+  --start 1798730130 --end 1798730340 \
+  --captured "about 12:17:21"

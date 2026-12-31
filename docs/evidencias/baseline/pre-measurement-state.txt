@@ -1,0 +1,4 @@
+HEAD before: cbc3c1ee7f595d066d44fa2825c019c74da8bc6d
+branch: main
+git status --porcelain (empty = clean):
+git diff --stat HEAD (empty = no change):

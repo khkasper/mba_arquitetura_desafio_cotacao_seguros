@@ -1,0 +1,50 @@
+Captured: 2026-12-31 12:18:52 -03 (America/Sao_Paulo)
+HEAD: cbc3c1ee7f595d066d44fa2825c019c74da8bc6d
+git status --porcelain:
+== uname ==
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.3.1
+BuildVersion:		26C91
+== cpu/mem ==
+hw.ncpu=8
+hw.memsize=17179869184
+Apple M1
+== go ==
+go version go1.25.14 darwin/arm64
+go path: ~/.local/go/bin/go
+== docker ==
+client 29.10.2 | server 29.5.2 linux/arm64
+colima
+name=colima os=Ubuntu 24.04.4 LTS cpus=4 mem=6198628352
+== compose ==
+Docker Compose version v5.8.1
+== colima ==
+colima version v0.10.3
+git commit: 00f6c297e92a82c04a4ab507db0a61435650d7e8
+PROFILE    STATUS     ARCH       CPUS    MEMORY    DISK     RUNTIME    ADDRESS
+default    Running    aarch64    4       6GiB      40GiB    docker     
+== make ==
+GNU Make 3.81
+== git ==
+git version 2.54.0 (Apple Git-157)
+== images (all, incl. loadgen) ==
+CONTAINER                   REPOSITORY                                                  TAG                 PLATFORM            IMAGE ID            SIZE                CREATED
+cotacao-jaeger              jaegertracing/all-in-one                                    1.65.0              linux/arm64         12fa17a231ab        34.7MB              24 months ago
+cotacao-otel-collector      otel/opentelemetry-collector-contrib                        0.116.1             linux/arm64         d0ebf65280da        68.2MB              2 years ago
+cotacao-partner-degrading   mba_arquitetura_desafio_cotacao_seguros-partner-degrading   latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-partner-flaky       mba_arquitetura_desafio_cotacao_seguros-partner-flaky       latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-partner-slow        mba_arquitetura_desafio_cotacao_seguros-partner-slow        latest              linux/arm64         7a6fb010da3c        8.43MB              13 hours ago
+cotacao-prometheus          prom/prometheus                                             v3.1.0              linux/arm64/v8      6559acbd5d77        111MB               24 months ago
+cotacao-quotation-api       mba_arquitetura_desafio_cotacao_seguros-quotation-api       latest              linux/arm64         4b8658d23a76        14.6MB              2 minutes ago
+cotacao-redis               redis                                                       7-alpine            linux/arm64/v8      7f7d30b7fdd0        16.9MB              7 weeks ago
+mba_arquitetura_desafio_cotacao_seguros-loadgen:latest edd9bc90b86d 40.2MB 2026-12-31 12:16:26 -0300 -03
+redis:7-alpine 7f7d30b7fdd0 59.3MB 2026-11-09 17:09:26 -0300 -03
+golang:1.25-alpine 1ae0735f00da 324MB 2026-08-19 14:48:50 -0300 -03
+alpine:3.20 d9e853e87e55 13.7MB 2026-04-16 20:53:24 -0300 -03
+== image digests ==
+jaegertracing/all-in-one:1.65.0 sha256:12fa17a231abded2c3b5b715bd252a043678495c588cbe772173991fbdcdf7c8 arm64
+mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest sha256:4b8658d23a763372884992636d0d21c35c87537ee5e23ce641d947cd33b837bd arm64
+prom/prometheus:v3.1.0 sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 arm64
+redis:7-alpine sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe arm64
+otel/opentelemetry-collector-contrib:0.116.1 sha256:d0ebf65280da2e1b1491d1b93648281afd353d4b9ea19160090303cec9a233bd arm64
