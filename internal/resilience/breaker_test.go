@@ -301,7 +301,13 @@ func TestStaleGenerationProbeResultIsIgnored(t *testing.T) {
 	}
 
 	close(block)
-	<-done
+	select {
+	case <-done:
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for the stale probe to finish")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the stale probe to finish")
+	}
 	if got := group.Breaker("partner-flaky").State(); got != StateOpen {
 		t.Fatalf("stale probe success changed state to %q", got)
 	}
