@@ -63,7 +63,7 @@ O que se avalia é a decisão defendida com número, não a quantidade de padrõ
 **Tecnologias obrigatórias:**
 
 - **Go 1.25** para a API e para os testes. A linguagem não muda.
-- **Docker com Compose v2** para o ambiente. O `docker-compose.yml` daqui é o ponto de partida.
+- **Docker Compose v2.20.2 or later** para o ambiente. O `docker-compose.yml` daqui é o ponto de partida.
 - **Redis** como cache. Ele já sobe no compose e a API ainda não fala com ele.
 - **OpenTelemetry** para a instrumentação, com o SDK que já está inicializado em
   `internal/platform/telemetry.go`. Traces vão para o Jaeger e métricas para o Prometheus, ambos via
@@ -105,7 +105,7 @@ O que se avalia é a decisão defendida com número, não a quantidade de padrõ
 
 ### 1. Suba o ambiente
 
-Você precisa de **Docker com Compose v2** e de **Go 1.25** para os alvos que rodam Go direto na sua
+Você precisa de **Docker Compose v2.20.2 or later** e de **Go 1.25** para os alvos que rodam Go direto na sua
 máquina (`make test`, `make smoke`, `make build`, `make run`). Como `make test` e `make smoke` fazem
 parte da entrega, instale os dois. Não é preciso conta em cloud, chave de API nem qualquer gasto.
 
