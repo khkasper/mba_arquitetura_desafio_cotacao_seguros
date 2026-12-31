@@ -132,6 +132,9 @@ func parseRedisAddr(env func(string) string) (string, error) {
 	if err != nil || strings.TrimSpace(host) == "" || port == "" {
 		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
 	}
+	if strings.ContainsAny(host, "@/") || strings.Contains(raw, "://") {
+		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", "<redacted>")
+	}
 	if !validRedisPort(port) {
 		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", shown)
 	}
@@ -152,7 +155,7 @@ func validRedisPort(port string) bool {
 }
 
 func redisAddrForError(raw string) string {
-	if strings.Contains(raw, "@") || strings.Contains(raw, "://") {
+	if strings.ContainsAny(raw, "@/") || strings.Contains(raw, "://") {
 		return "<redacted>"
 	}
 	return raw

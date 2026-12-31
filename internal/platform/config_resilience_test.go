@@ -150,6 +150,8 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis addr whitespace host", "REDIS_ADDR", " :6379"},
 		{"redis addr leading whitespace", "REDIS_ADDR", " redis:6379"},
 		{"redis addr trailing whitespace", "REDIS_ADDR", "redis:6379 "},
+		{"redis addr userinfo host", "REDIS_ADDR", "s3cr3t@localhost:6379"},
+		{"redis addr host with slash", "REDIS_ADDR", "redis/cache:6379"},
 	}
 
 	for _, tc := range cases {
@@ -162,8 +164,15 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 			if !strings.Contains(msg, tc.key) {
 				t.Errorf("error %q does not name %s", msg, tc.key)
 			}
-			if !strings.Contains(msg, fmt.Sprintf("%q", tc.value)) {
-				t.Errorf("error %q does not include received value %q", msg, tc.value)
+			wantValue := fmt.Sprintf("%q", tc.value)
+			if tc.key == "REDIS_ADDR" && (strings.ContainsAny(tc.value, "@/") || strings.Contains(tc.value, "://")) {
+				wantValue = `"<redacted>"`
+				if strings.Contains(msg, tc.value) {
+					t.Errorf("error %q echoes a credential-like REDIS_ADDR", msg)
+				}
+			}
+			if !strings.Contains(msg, wantValue) {
+				t.Errorf("error %q does not include received value %s", msg, wantValue)
 			}
 		})
 	}
@@ -183,6 +192,8 @@ func TestInvalidRedisAddrRedactsCredentialLikeValues(t *testing.T) {
 	for _, value := range []string{
 		"redis://localhost:6379",
 		"user:secret@localhost:6379",
+		"s3cr3t@localhost:6379",
+		"redis/cache:6379",
 		" redis://localhost:6379",
 	} {
 		t.Run(value, func(t *testing.T) {
@@ -197,7 +208,7 @@ func TestInvalidRedisAddrRedactsCredentialLikeValues(t *testing.T) {
 			if !strings.Contains(msg, "<redacted>") {
 				t.Errorf("error %q does not redact the received value", msg)
 			}
-			if strings.Contains(msg, value) || strings.Contains(msg, "secret") || strings.Contains(msg, "redis://") {
+			if strings.Contains(msg, value) || strings.Contains(msg, "secret") || strings.Contains(msg, "s3cr3t") || strings.Contains(msg, "redis://") || strings.Contains(msg, "redis/cache") {
 				t.Errorf("error %q echoes a credential-like REDIS_ADDR", msg)
 			}
 		})
