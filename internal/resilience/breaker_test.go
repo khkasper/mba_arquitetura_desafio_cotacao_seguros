@@ -350,6 +350,171 @@ func TestBreakerParallelCallsAreRaceFree(t *testing.T) {
 	_ = group.Breaker("partner-flaky").State()
 }
 
+func TestHalfOpenCanceledProbesReleaseSlots(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	stub := &stubQuoter{err: failErr("partner-flaky")}
+	group := NewGroup([]platform.Partner{{Name: "partner-flaky"}}, stub, testConfig(clock))
+	p := platform.Partner{Name: "partner-flaky"}
+	breaker := group.Breaker("partner-flaky")
+
+	for i := 0; i < 3; i++ {
+		_, _ = group.Quote(context.Background(), p, nil)
+	}
+	clock.Advance(10 * time.Second)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 5; i++ {
+		if _, err := group.Quote(ctx, p, nil); err == nil {
+			t.Fatal("expected canceled half-open probe to return the partner error")
+		}
+		if got := breaker.inFlightProbes(); got != 0 {
+			t.Fatalf("canceled probe %d left %d in-flight probes, want 0", i+1, got)
+		}
+		if got := breaker.State(); got != StateHalfOpen {
+			t.Fatalf("canceled probe %d left state %q, want %q", i+1, got, StateHalfOpen)
+		}
+	}
+
+	stub.mu.Lock()
+	stub.err = nil
+	stub.mu.Unlock()
+	if _, err := group.Quote(context.Background(), p, nil); err != nil {
+		t.Fatalf("successful probe after canceled probes: %v", err)
+	}
+	if got := breaker.State(); got != StateClosed {
+		t.Fatalf("state %q, want %q after successful probe", got, StateClosed)
+	}
+}
+
+func TestPanicInNextQuoterReleasesHalfOpenSlot(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	next := &panicQuoter{err: failErr("partner-flaky")}
+	group := NewGroup([]platform.Partner{{Name: "partner-flaky"}}, next, testConfig(clock))
+	p := platform.Partner{Name: "partner-flaky"}
+	breaker := group.Breaker("partner-flaky")
+
+	for i := 0; i < 3; i++ {
+		_, _ = group.Quote(context.Background(), p, nil)
+	}
+	clock.Advance(10 * time.Second)
+
+	next.mu.Lock()
+	next.panicOnQuote = true
+	next.mu.Unlock()
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected panic from the next quoter")
+			}
+		}()
+		_, _ = group.Quote(context.Background(), p, nil)
+	}()
+
+	if got := breaker.inFlightProbes(); got != 0 {
+		t.Fatalf("panic left %d in-flight probes, want 0", got)
+	}
+	if got := breaker.State(); got != StateOpen {
+		t.Fatalf("state %q, want %q after panic recorded as failure", got, StateOpen)
+	}
+}
+
+func TestStateReportsHalfOpenWithoutMutating(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	stub := &stubQuoter{err: failErr("partner-flaky")}
+	cfg := testConfig(clock)
+	var transitions atomic.Int32
+	cfg.OnTransition = func(string, State, State) { transitions.Add(1) }
+	group := NewGroup([]platform.Partner{{Name: "partner-flaky"}}, stub, cfg)
+	p := platform.Partner{Name: "partner-flaky"}
+	breaker := group.Breaker("partner-flaky")
+
+	for i := 0; i < 3; i++ {
+		_, _ = group.Quote(context.Background(), p, nil)
+	}
+	if got := breaker.State(); got != StateOpen {
+		t.Fatalf("state %q, want %q", got, StateOpen)
+	}
+	if StateHalfOpen != "half_open" {
+		t.Fatalf("StateHalfOpen = %q, want half_open", StateHalfOpen)
+	}
+
+	clock.Advance(10 * time.Second)
+	before := transitions.Load()
+	if got := breaker.State(); got != StateHalfOpen {
+		t.Fatalf("effective state %q, want %q", got, StateHalfOpen)
+	}
+	if transitions.Load() != before {
+		t.Fatal("State() mutated the breaker and fired a transition")
+	}
+	if got := breaker.State(); got != StateHalfOpen {
+		t.Fatalf("second State() call %q, want %q", got, StateHalfOpen)
+	}
+
+	stub.mu.Lock()
+	stub.err = nil
+	stub.mu.Unlock()
+	if _, err := group.Quote(context.Background(), p, nil); err != nil {
+		t.Fatalf("probe after State() reported half_open: %v", err)
+	}
+	if got := breaker.State(); got != StateClosed {
+		t.Fatalf("state %q, want %q", got, StateClosed)
+	}
+}
+
+func TestUnknownPartnerGetsABreaker(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	stub := &stubQuoter{err: failErr("partner-unknown")}
+	group := NewGroup([]platform.Partner{{Name: "partner-flaky"}}, stub, testConfig(clock))
+	unknown := platform.Partner{Name: "partner-unknown"}
+
+	if group.Breaker("partner-unknown") != nil {
+		t.Fatal("unknown partner already had a breaker before the first call")
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := group.Quote(context.Background(), unknown, nil); err == nil {
+			t.Fatal("expected partner failure")
+		}
+	}
+	breaker := group.Breaker("partner-unknown")
+	if breaker == nil {
+		t.Fatal("unknown partner did not get a breaker")
+	}
+	if got := breaker.State(); got != StateOpen {
+		t.Fatalf("unknown partner state %q, want %q", got, StateOpen)
+	}
+
+	hits := stub.hitCount("partner-unknown")
+	_, err := group.Quote(context.Background(), unknown, nil)
+	if !errors.Is(err, ErrCircuitOpen) {
+		t.Fatalf("unknown partner open error %v, want circuit open", err)
+	}
+	if stub.hitCount("partner-unknown") != hits {
+		t.Fatal("unknown partner bypassed the breaker after it opened")
+	}
+}
+
+type panicQuoter struct {
+	mu           sync.Mutex
+	err          error
+	panicOnQuote bool
+}
+
+func (p *panicQuoter) Quote(_ context.Context, partnerInfo platform.Partner, _ any) (partner.Quote, error) {
+	p.mu.Lock()
+	shouldPanic := p.panicOnQuote
+	err := p.err
+	p.mu.Unlock()
+	if shouldPanic {
+		panic("next quoter panic")
+	}
+	if err != nil {
+		return partner.Quote{}, err
+	}
+	return partner.Quote{Partner: partnerInfo.Name}, nil
+}
+
 type timeoutError struct{}
 
 func (timeoutError) Error() string   { return "i/o timeout" }

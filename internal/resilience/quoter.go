@@ -17,6 +17,8 @@ var ErrCircuitOpen = errors.New("circuit open")
 
 // Group holds one breaker per partner and wraps a quotation.Quoter.
 type Group struct {
+	mu       sync.Mutex
+	cfg      Config
 	next     quotation.Quoter
 	breakers map[string]*Breaker
 }
@@ -26,18 +28,28 @@ func NewGroup(partners []platform.Partner, next quotation.Quoter, cfg Config) *G
 	for _, p := range partners {
 		breakers[p.Name] = NewBreaker(p.Name, cfg)
 	}
-	return &Group{next: next, breakers: breakers}
+	return &Group{cfg: cfg, next: next, breakers: breakers}
 }
 
 func (g *Group) Breaker(partnerName string) *Breaker {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	return g.breakers[partnerName]
 }
 
-func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (partner.Quote, error) {
-	breaker := g.breakers[p.Name]
-	if breaker == nil {
-		return g.next.Quote(ctx, p, request)
+func (g *Group) breakerFor(name string) *Breaker {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if breaker, ok := g.breakers[name]; ok {
+		return breaker
 	}
+	breaker := NewBreaker(name, g.cfg)
+	g.breakers[name] = breaker
+	return breaker
+}
+
+func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (quote partner.Quote, err error) {
+	breaker := g.breakerFor(p.Name)
 
 	adm := breaker.admit()
 	if !adm.allowed {
@@ -52,10 +64,15 @@ func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (par
 	release := func(kind outcomeKind) {
 		once.Do(func() { breaker.record(adm, kind) })
 	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			release(outcomeFailure)
+			panic(recovered)
+		}
+		release(classifyOutcome(ctx, err))
+	}()
 
-	quote, err := g.next.Quote(ctx, p, request)
-	release(classifyOutcome(ctx, err))
-	return quote, err
+	return g.next.Quote(ctx, p, request)
 }
 
 func classifyOutcome(ctx context.Context, err error) outcomeKind {

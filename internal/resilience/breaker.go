@@ -11,7 +11,7 @@ type State string
 const (
 	StateClosed   State = "closed"
 	StateOpen     State = "open"
-	StateHalfOpen State = "half-open"
+	StateHalfOpen State = "half_open"
 )
 
 // Config holds the frozen breaker parameters. Now is injectable so tests can
@@ -55,10 +55,22 @@ func NewBreaker(partner string, cfg Config) *Breaker {
 	return &Breaker{partner: partner, cfg: cfg, state: StateClosed}
 }
 
+// State returns the effective state. An open breaker whose OpenTimeout has
+// elapsed reports half_open without mutating the stored state; the next
+// admitted call performs the transition.
 func (b *Breaker) State() State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.state == StateOpen && b.cfg.Now().Sub(b.openedAt) >= b.cfg.OpenTimeout {
+		return StateHalfOpen
+	}
 	return b.state
+}
+
+func (b *Breaker) inFlightProbes() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.probes
 }
 
 func (b *Breaker) admit() admission {
