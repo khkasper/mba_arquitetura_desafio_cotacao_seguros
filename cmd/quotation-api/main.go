@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/quotation"
@@ -29,8 +31,28 @@ func main() {
 		log.Fatalf("telemetry: %v", err)
 	}
 
+	// Redis is created here for a later cache PR. Do not ping at boot: the API
+	// must start and serve POST /quotes even when Redis is stopped.
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:                  cfg.RedisAddr,
+		MaxRetries:            -1,
+		DialTimeout:           cfg.RedisTimeout,
+		ReadTimeout:           cfg.RedisTimeout,
+		WriteTimeout:          cfg.RedisTimeout,
+		ContextTimeoutEnabled: true,
+	})
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("quotation-api: redis close: %v", err)
+		}
+	}()
+
+	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%s redis_timeout=%s redis_addr=%s",
+		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
+		cfg.CacheTTLCeiling, cfg.RedisTimeout, cfg.RedisAddr)
+
 	api := quotation.NewAPI(
-		quotation.NewService(cfg.Partners, partner.NewClient()),
+		quotation.NewService(cfg.Partners, partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))),
 		cfg.Tenants,
 	)
 

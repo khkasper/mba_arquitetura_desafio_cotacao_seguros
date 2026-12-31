@@ -46,12 +46,15 @@ services:
       # escrever uma linha para ver o trace da requisicao no Jaeger. Para desligar: OTEL_SDK_DISABLED=true.
       OTEL_SERVICE_NAME: quotation-api
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      REDIS_ADDR: "redis:6379"
     depends_on:
       partner-slow:
         condition: service_healthy
       partner-flaky:
         condition: service_healthy
       partner-degrading:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       # service_started, e nao service_healthy: o exportador conecta preguicosamente e reconecta
       # sozinho. Amarrar a API a saude do Collector seria dar a observabilidade o poder de derrubar
