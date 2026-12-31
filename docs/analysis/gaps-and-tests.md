@@ -1,0 +1,220 @@
+# Four gaps and the existing tests that pin current behavior (plan #5)
+
+Analyzed at commit `0db02d3` (main). The application code and tests are identical to the base commit `cbc3c1e`. This document only records the analysis; no code or test was changed.
+
+## 1. Gap → code → related existing tests
+
+The table follows the four gaps in the order and grouping of `README.md:182-198`.
+
+| Gap | Where in the code | Current behavior | Related existing tests |
+|---|---|---|---|
+| 1. No timeout on partner calls (mandatory) | `internal/partner/client.go:27-29`; request at `internal/partner/client.go:39-48` | `NewClient` builds an `http.Client` without `Timeout`, which means no timeout. The request is bound only to the caller's context. No circuit breaker sits in front of the call. Failures are reported as `*partner.Error` with the partner, status and reason (`internal/partner/client.go:51-58,69-77`). | `TestQuoteHonoursCancellation`, `TestQuoteIdentifiesThePartnerThatFailed`, `TestQuoteReadsThePartnerResponse`, `TestQuoteFailsOnUnreadableResponse` (`internal/partner/client_test.go`). The smoke tests in `cmd/partner-mock/feasibility_test.go` simulate a breaker on the default partner profiles without a cache and without the load generator (`cmd/partner-mock/feasibility_test.go:54-108,128-154`); they show that these profiles allow a breaker to open. |
+| 2. Serial aggregation (optional bonus) | `internal/quotation/service.go:29-36` | The loop calls the partners one after another, so the latency of a quote is the sum of the three calls. Parallelizing these calls is the optional bonus (`README.md:196-198,404-409`). | `TestQuoteCallsThePartnersSerially` (`internal/quotation/service_test.go`). |
+| 3. All or nothing (mandatory) | `internal/quotation/service.go:31-34`; `internal/quotation/handler.go:62-66,72-82` | The first error returns `Response{}, err` and discards the quotes already collected. Only when every partner responds are the collected quotes sorted by ascending premium and returned (`internal/quotation/service.go:38-40`). The handler turns any service error into 502. `Response` has no field describing a degraded response (`internal/quotation/request.go:64-68`). | `TestOnePartnerDownBringsDownTheWholeRequest`, `TestQuoteAggregatesTheThreePartnersSortedByPremium` (`internal/quotation/service_test.go`); `TestQuotesResponds502WithTheNameOfThePartnerThatWentDown`, `TestQuotesReturnsAggregatedQuotes` (`internal/quotation/handler_test.go`). |
+| 4. No cache and no business instrumentation (mandatory) | **Cache:** `cmd/quotation-api/main.go:32-35`; `internal/platform/config.go:38-52`; `docker-compose.yml:41-60,133-138`<br><br>**Instrumentation:** `internal/platform/telemetry.go:27-96`; `cmd/quotation-api/main.go:27,39`; `internal/partner/client.go:28` | **Cache:** The API wires `partner.NewClient()` directly into the service, so every request calls the partners. A Redis server runs without persistence, but the API neither receives its address nor depends on it, and the module has no Redis client.<br><br>**Instrumentation:** The OpenTelemetry SDK is already initialized and exports traces and metrics (metrics every 10 seconds, `internal/platform/telemetry.go:23`). Instrumentation is limited to incoming HTTP (`InstrumentHandler`, `internal/platform/telemetry.go:84-92`), outgoing HTTP (`InstrumentTransport`, `internal/platform/telemetry.go:94-96`) and the Go runtime (`internal/platform/telemetry.go:69`). There are no metrics or trace markers for circuit breaker state, cache hits and misses, or domain-level partner latency. The planned additions are listed below. | **Cache:** No existing test covers a cache. `TestBrokerGoesInThePartnerRequest` shows that the broker is sent to the partner, which is why the cache key must contain the broker (`README.md:82`). `TestQuotesRejectsRequestWithoutTenant` and `TestQuotesRejectsUnknownBroker` show that broker validation happens before any partner call; with a cache, it must likewise happen before any cache lookup. `TestNormalizeFillsDefaultsAndTidiesUp` fixes request normalization.<br><br>**Instrumentation:** `TestTelemetryIsOnByDefault`, `TestTelemetryReadsTheStandardOTelVariables`, `TestTelemetryCanBeTurnedOff`, `TestTelemetryOffSkipsEndpointValidation` (`internal/platform/config_test.go`). None of them checks business metrics. |
+
+The server in `cmd/quotation-api/main.go:37-41` sets `ReadHeaderTimeout` for incoming requests; it does not limit calls from the API to the partners.
+
+### Planned telemetry
+
+Design decision for the new instrumentation, on top of the existing generic telemetry, which stays unchanged (`README.md:102`):
+
+- A gauge for the circuit breaker state, `circuit_breaker_state`, and a counter for transitions, `circuit_breaker_transitions_total`, labeled by partner, `from` and `to`. The transition counter can be read directly as a raw series, because `increase()` can miss a series that first appears with the value 1.
+- Trace attributes marking a short-circuited request and a cache hit, also on the root span of the request (`README.md:375-380`).
+- Counts of cache hits and misses, and counts of Redis errors.
+- Counts of partner outcomes (success, error, timeout, rejected by an open circuit breaker).
+- The counter for degraded responses, `quotation_degraded_responses_total`.
+- Partner latency reusing the existing `http_client_request_duration_seconds` metric, as permitted by `README.md:381-383`, grouped by `server_address` and `server_port`. Grouping by both separates the partners in Compose and when the API runs on the host, where the partners are `localhost:9001` to `localhost:9003` (`internal/platform/config.go:28-30`). Short-circuited requests do not produce this HTTP client metric.
+
+Personal documents, license plates, `quote_id` and cache keys must not appear in spans or metrics (`README.md:385-388`). Metrics are exported every 10 seconds (`internal/platform/telemetry.go:23,56-58`) and Prometheus scrapes every 5 seconds (`deploy/prometheus/prometheus.yml:11`). A short half-open state can therefore be missed by the state gauge, which is why transitions are also counted. Measurements should wait at least one export interval after the load ends.
+
+## 2. Tests that pin the current behavior
+
+All four tests build the service with `NewService(threePartners, quoter)`, directly or through `testAPI` (`internal/quotation/handler_test.go:19-21`).
+
+| Test | What it asserts | Conflict |
+|---|---|---|
+| `TestOnePartnerDownBringsDownTheWholeRequest` (`internal/quotation/service_test.go:100-116`) | With partner-flaky failing with 503, the request must return an error (`:104-106`; otherwise the failure message says there is a fallback where there should be none). The error must be a `*partner.Error` naming partner-flaky (`:108-111`), and partner-flaky must be the last partner called (`:113-115`). | The required fallback, which returns the quotes of the partners that did respond. If the fallback were always enabled, this test would fail. |
+| `TestQuotesResponds502WithTheNameOfThePartnerThatWentDown` (`internal/quotation/handler_test.go:95-110`) | With partner-flaky failing, `POST /quotes` responds 502 (`:99-101`) and the error body names partner-flaky (`:103-109`). | A degraded response with HTTP 200 conflicts with this test if enabled by default. |
+| `TestQuoteCallsThePartnersSerially` (`internal/quotation/service_test.go:83-98`) | Each partner takes 40 ms; the whole quote must take at least three times that delay (`:92-94`), and the peak number of concurrent partner calls must be exactly 1 (`:95-97`). | The optional parallelization bonus, which calls the partners concurrently. |
+| `TestQuoteAggregatesTheThreePartnersSortedByPremium` (`internal/quotation/service_test.go:62-81`) | When all partners respond, there is no error and exactly 3 quotes (`:69-71`), ordered by ascending premium: partner-flaky, partner-degrading, partner-slow (`:72-77`), with `tenant_id` corretora-a (`:78-80`). | It does not forbid partial responses when a partner fails, but it requires three quotes on a fully successful request. A cache or a degraded response must not change the complete response. |
+
+## 3. Tests and behavior to preserve
+
+| Test | What it asserts | Why it must remain valid |
+|---|---|---|
+| `TestQuoteHonoursCancellation` (`internal/partner/client_test.go:88-100`) | If the caller's context is cancelled, the partner call returns an error. | Adding a timeout must keep propagating cancellation from the caller. |
+| `TestBrokerGoesInThePartnerRequest` (`internal/quotation/service_test.go:118-144`) | The same quote sent by two different brokers produces different partner requests (`:129-132`); the request carries the `broker` and the vehicle (`:138-143`). | Quotes depend on the broker, so the cache key must include the broker. |
+| `TestQuotesRejectsRequestWithoutTenant` (`internal/quotation/handler_test.go:51-61`) | A missing `X-Tenant-Id` returns 400 and no partner is called. | Tenant validation happens before any partner or cache access. |
+| `TestQuotesRejectsUnknownBroker` (`internal/quotation/handler_test.go:63-73`) | A broker that is not enabled returns 403 and no partner is called. | Only enabled brokers may reach the partners or the cache. |
+| `TestQuotesReturnsAggregatedQuotes` (`internal/quotation/handler_test.go:33-49`) | A valid request returns 200 with 3 quotes and the correct `tenant_id`. | The successful HTTP contract stays the same. |
+| `TestQuoteReadsThePartnerResponse` (`internal/partner/client_test.go:20-55`) | The client posts JSON with the broker to `/quotes` and reads the partner's quote. | The partner request and the premium returned by the partner stay the same. |
+| `TestQuoteIdentifiesThePartnerThatFailed` (`internal/partner/client_test.go:57-75`) | A 503 becomes a `*partner.Error` naming the partner and the status. | Timeouts and circuit breakers need to preserve which partner failed. |
+| `TestQuoteFailsOnUnreadableResponse` (`internal/partner/client_test.go:77-86`) | An unreadable partner response is an error. | An unreadable response must still be treated as a failure and never cached as a quote. |
+| `TestNormalizeFillsDefaultsAndTidiesUp` (`internal/quotation/request_test.go:5-23`) | Sets the default coverage, uppercases the plate and trims the document. | The cache key is built from the normalized request. |
+| `TestNormalizeRejectsIncompleteRequest` (`internal/quotation/request_test.go:25-52`) | Rejects incomplete requests. | Invalid requests must be rejected before reaching the cache or the partners. |
+| `TestQuotesRejectsInvalidBody` (`internal/quotation/handler_test.go:75-93`) | Malformed, incomplete and unknown-field bodies return 400. | The input validation contract stays the same. |
+
+All tests in sections 2 and 3 must remain unchanged and green. Abbreviated references such as `:104-106` refer to the file named at the start of the same table row.
+
+The fake `fakeQuoter` (`internal/quotation/service_test.go:32-56`) records calls and requests and tracks concurrency. It implements `quotation.Quoter` (`internal/quotation/service.go:12-14`) and can serve as a model for new tests.
+
+### Full list of existing tests
+
+Enumerated with `go test ./... -list .`. 64 top-level tests. `cmd/quotation-api` has no test files.
+
+#### `cmd/loadgen/config_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestDefaultsReproduceTheScenarioWithNoArguments` | 13 | Without arguments, uses the default endpoint and broker and a load large enough to reproduce the scenario, with a baseline phase. |
+| `TestEnvironmentPointsTheRunAndFlagsWin` | 38 | Reads the endpoint and broker from the environment; command-line flags override them. |
+| `TestFlagsShapeTheRun` | 65 | Command-line flags set the parameters of the run. |
+| `TestInvalidRunIsRefusedInsteadOfMeasuringNothing` | 84 | Rejects invalid configurations instead of running a load that measures nothing. |
+
+#### `cmd/loadgen/report_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestSummaryCountsSuccessesAndTimesEveryRequest` | 27 | The summary counts successes and computes success rate, maximum, median and throughput. |
+| `TestFailuresAreGroupedByCauseAndOrderedByWeight` | 47 | Groups failures by cause and orders the groups by number of failures. |
+| `TestPercentileNeverInterpolates` | 73 | Percentiles return an observed value without interpolation; an empty phase gives zero. |
+| `TestReportPutsBaselineAndLoadSideBySide` | 90 | Prints the baseline and load phases and their comparison. |
+| `TestReportWithoutBaselineDoesNotCompare` | 119 | Omits the comparison when no baseline phase was run. |
+| `TestUnreachableEnvironmentIsNotAResult` | 130 | A run with no answer means the environment is unavailable; an API answering 502 still makes the run valid. |
+| `TestDurationsAreReadableInTheReport` | 147 | Formats durations in a readable way in the report. |
+
+#### `cmd/loadgen/run_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestLoadPhaseHoldsTheConfiguredNumberOfRequestsInFlight` | 70 | The load phase sends all planned requests and reaches exactly the configured concurrency. |
+| `TestBaselinePhaseSendsOneRequestAtATime` | 90 | The baseline phase sends its requests one at a time. |
+| `TestFailureKeepsItsLatencyAndBlamesThePartner` | 105 | A 502 counts as a failure, keeps its latency and is attributed to the partner named by the API. |
+| `TestRequestBeyondTheTimeoutIsAFailureOfTheRun` | 135 | A request exceeding the load generator's timeout is recorded as a timeout failure. |
+| `TestRequestsCutShortByTheEndOfTheRunAreNotCounted` | 153 | Requests still unanswered when the run ends are not counted as results. |
+| `TestEveryRequestIdentifiesTheBrokerAndRotatesTheQuotes` | 175 | Every request sends the broker header, and the generated quotes rotate evenly. |
+| `TestGeneratedQuoteIsAValidRequest` | 207 | The generated quote bodies are valid requests for the API. |
+
+#### `cmd/partner-mock/behavior_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestFailuresAreIdenticalAcrossRuns` | 32 | The same seed produces the same sequence of partner failures. |
+| `TestDifferentSeedChangesTheSequence` | 43 | A different seed changes the sequence of partner failures. |
+| `TestObservedFailureRateStaysCloseToTheConfiguredOne` | 57 | The observed failure rate stays close to the configured rate. |
+| `TestFlakyProfileProducesBursts` | 72 | The flaky partner profile produces bursts of consecutive failures. |
+| `TestRateZeroNeverFailsAndRateOneAlwaysFails` | 93 | A failure rate of zero never fails, and a rate of one always fails. |
+| `TestJitterStaysWithinTheRange` | 110 | Latency jitter stays within the configured range. |
+| `TestDegradationOnlyStartsAboveTheThreshold` | 130 | The degrading partner adds latency only above the configured concurrency threshold. |
+| `TestDegradationIsOffWhenTheThresholdIsZero` | 161 | Setting the degradation threshold to zero disables degradation. |
+| `TestAdmitCountsInFlightRequests` | 168 | The mock numbers incoming requests and tracks how many are in flight. |
+| `TestQuoteIsStablePerRequest` | 187 | The same request to a partner produces a stable quote. |
+| `TestDifferentPartnersQuoteDifferently` | 214 | Different partners produce different quotes for the same request. |
+
+#### `cmd/partner-mock/config_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestDefaultConfigIsAWellBehavedPartner` | 12 | Without configuration, the mock has no latency, failures or degradation. |
+| `TestConfigReadsTheFullProfile` | 32 | The mock reads every partner profile setting from the environment. |
+| `TestInvalidConfigFailsInsteadOfFallingBackToTheDefault` | 68 | The mock rejects invalid configuration instead of falling back to defaults. |
+
+#### `cmd/partner-mock/feasibility_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestFeasibilityBreakersOpenOnTheDefaultProfile` | 128 | Each simulated breaker policy opens within the expected number of requests on the default flaky profile. |
+| `TestFeasibilityBreakersCloseAgain` | 144 | Each simulated breaker policy closes again after opening on the default profile. |
+| `TestFeasibilityBurstIsWhereTheDocsSayItIs` | 156 | The longest burst is 9 consecutive failures, at sequences 49 to 57. |
+
+#### `cmd/partner-mock/main_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestQuoteRespondsWithAQuoteWhenThePartnerIsHealthy` | 21 | A healthy mock partner responds with a quote. |
+| `TestQuoteFailsWithTheConfiguredStatus` | 50 | A failing mock partner responds with the configured HTTP status. |
+| `TestQuoteAppliesTheProfileLatency` | 69 | The mock applies the latency of its profile. |
+| `TestQuoteGivesUpWhenTheClientGivesUp` | 86 | The mock stops waiting when the client cancels the request. |
+| `TestHealthzIgnoresTheProfile` | 106 | The mock's health endpoint ignores latency and failure settings. |
+| `TestConfigExposesTheEffectiveProfile` | 123 | The mock's configuration endpoint exposes the effective profile. |
+
+#### `internal/partner/client_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestQuoteReadsThePartnerResponse` | 20 | The client posts JSON with the broker to /quotes and reads the partner's quote. |
+| `TestQuoteIdentifiesThePartnerThatFailed` | 57 | A 503 from a partner becomes a partner error naming that partner and the status. |
+| `TestQuoteFailsOnUnreadableResponse` | 77 | An unreadable partner response is an error. |
+| `TestQuoteHonoursCancellation` | 88 | A cancelled context interrupts the partner call. |
+
+#### `internal/platform/config_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestDefaultConfigPointsAtTheComposeEnvironment` | 12 | Default configuration uses port 8080, the three Compose partners and the two default brokers. |
+| `TestConfigReadsPartnersAndTenantsFromTheEnvironment` | 34 | Reads port, partners and brokers from the environment. |
+| `TestTelemetryIsOnByDefault` | 56 | Telemetry is enabled by default. |
+| `TestTelemetryReadsTheStandardOTelVariables` | 68 | Reads the standard OpenTelemetry environment variables. |
+| `TestTelemetryCanBeTurnedOff` | 83 | OTEL_SDK_DISABLED turns telemetry off. |
+| `TestTelemetryOffSkipsEndpointValidation` | 94 | Skips validation of the collector endpoint when telemetry is off. |
+| `TestInvalidConfigFails` | 103 | Rejects invalid API configuration. |
+
+#### `internal/quotation/handler_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestQuotesReturnsAggregatedQuotes` | 33 | A valid request returns 200 with three quotes and the broker identifier. |
+| `TestQuotesRejectsRequestWithoutTenant` | 51 | A request without X-Tenant-Id returns 400 and calls no partner. |
+| `TestQuotesRejectsUnknownBroker` | 63 | A broker that is not enabled returns 403 and calls no partner. |
+| `TestQuotesRejectsInvalidBody` | 75 | Malformed, incomplete and unknown-field bodies return 400. |
+| `TestQuotesResponds502WithTheNameOfThePartnerThatWentDown` | 95 | A failing partner makes the API return 502 naming that partner. |
+| `TestHealthz` | 112 | The API health endpoint returns 200. |
+
+#### `internal/quotation/request_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestNormalizeFillsDefaultsAndTidiesUp` | 5 | Normalization sets the default coverage, uppercases the plate and trims the document. |
+| `TestNormalizeRejectsIncompleteRequest` | 25 | Normalization rejects incomplete requests. |
+
+#### `internal/quotation/service_test.go`
+
+| Test | Line | What it checks |
+|---|---|---|
+| `TestQuoteAggregatesTheThreePartnersSortedByPremium` | 62 | Returns three quotes sorted by ascending premium and keeps the broker identifier. |
+| `TestQuoteCallsThePartnersSerially` | 83 | Calls partners one at a time, with a concurrency peak of 1. |
+| `TestOnePartnerDownBringsDownTheWholeRequest` | 100 | One failing partner fails the whole request and stops calls to later partners. |
+| `TestBrokerGoesInThePartnerRequest` | 118 | Sends the broker to the partner, so different brokers produce different requests. |
+
+## 4. Other facts
+
+- **Load generator success rule.** `Result.OK()` returns true only for HTTP 200 (`cmd/loadgen/run.go:26`). A degraded response with any other status would be counted as a failure. Conversely, the load generator counts partial HTTP 200 responses as successes (`cmd/loadgen/run.go:26`, `cmd/loadgen/report.go:44-51`) and cannot distinguish them from complete HTTP 200 responses. The "after" report must therefore show degraded responses next to the success rate. `cmd/loadgen/` must not be changed (`README.md:31`).
+- **Dependencies.** `go.mod:5-35` contains only OpenTelemetry libraries and their indirect dependencies. There is no Redis client and no circuit breaker library. The choice of circuit breaker library is left to the solution and must be justified in the SAD (`README.md:72`).
+- **Redis in Docker Compose.** The `quotation-api` environment is `PORT`, `PARTNER_ENDPOINTS`, `TENANTS`, `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT` (`docker-compose.yml:41-48`). It depends on the three partners and the collector (`docker-compose.yml:49-60`). The `redis` service starts with persistence disabled (`docker-compose.yml:133-138`), and no service receives its address.
+- **Planned Redis wiring (design decision).** Connecting the API to Redis is part of the delivery (`README.md:67,291-292`), and moderate changes to Compose are allowed (`README.md:29,172`). The implementation will add `REDIS_ADDR: "redis:6379"` to the `quotation-api` environment (`docker-compose.yml:41-48`). `internal/platform/config.go` will read `REDIS_ADDR` with the default `localhost:6379`, for `make run` on the host (`Makefile:51-53`, `docker-compose.yml:139-140`). `quotation-api` will also get `depends_on` → `redis` → `condition: service_healthy` (`docker-compose.yml:49-60`); Redis already has a health check (`docker-compose.yml:141-145`) and keeps persistence disabled. The partner profiles stay unchanged (`README.md:76-79`, `docker-compose.yml:147-191`). The dependency only affects startup: Redis calls will have a short timeout, and on a Redis error the API will call the partners. `/healthz` stays a process-only health check (`internal/quotation/handler.go:32-34`), so losing Redis does not mark the API as down. `REDIS_ADDR` only sets the address; the cache is still turned on by `WithCache`.
+- **Cache key.** The key must contain at least the broker and the normalized identification of the quoted risk (`README.md:82,329-332`). Design decision: the cache is per partner, with one decorator instance per partner, built with the partner's name, so the decorator never needs to read the unexported `partnerRequest` type (`internal/quotation/request.go:59-62`); the exact wiring will be settled in the implementation. The key is `quote:v1:{tenant}:{partner}:{sha256(normalized risk)}`, using the normalized request (`internal/quotation/request.go:10-55`). If the broker is empty, the cache is skipped, with neither a read nor a write.
+- **Configuration.** `internal/platform/config.go:38-73` reads the port, partners, tenants and telemetry settings; there are no settings for timeout, cache TTL, circuit breaker or Redis.
+- **Tenant handling.** The handler takes `X-Tenant-Id` as received and checks it against the enabled brokers (`internal/quotation/handler.go:38-48`). The service puts that value in the partner request as `broker` (`internal/quotation/service.go:27`, `internal/quotation/request.go:59-62`). A decorator of `quotation.Quoter` receives that request as an `any`, and `partnerRequest` is unexported. Design decision: there will be one decorator instance per partner, built with the partner's name, so it never needs to read the unexported type. The exact wiring, including how the broker and the normalized risk reach the decorator for the cache key, will be settled in the implementation.
+
+## 5. Handling of the conflicts
+
+**Assignment requirements.** The existing tests must stay unchanged and green:
+
+- Don't break what already passes: the tests that come with the repository remain green (`README.md:80`).
+- The repository starts green, with no skipped or broken test; a test that turns red later counts against the delivery (`README.md:179-180`).
+- `make test` must pass, including the existing tests; breaking existing behavior to fit new code is a regression (`README.md:395-396`).
+
+The base must be extended, not rewritten: "do not rewrite the base; the delivery is its extension" (`README.md:81`, translated from Portuguese). The repository map allows extending `internal/partner/client.go`, `internal/quotation/service.go`, `internal/platform/config.go` and, for wiring, `cmd/quotation-api/main.go`, as well as creating new packages under `internal/` (`README.md:24-29`). New tests go next to the code they test (`README.md:37-38`), and resilient behavior should be tested deterministically (`README.md:397-398`).
+
+**Design decisions** (not dictated by the assignment). Resilience is added as opt-in options, disabled by default and enabled only in `cmd/quotation-api/main.go` (currently `cmd/quotation-api/main.go:32-35`):
+
+| Piece | Decision | Effect on existing tests |
+|---|---|---|
+| Service constructor | `NewService(partners, quoter, opts ...Option)` keeps the behavior of the current two-argument call (`internal/quotation/service.go:21-23`). | Existing callers compile and keep the serial, all-or-nothing behavior. |
+| Fallback | `WithFallback` on `quotation.Service`. When enabled, a partner failure yields a partial HTTP 200 response with a `degraded` block listing the missing partners; if no partner responds, the API returns 503. Expired quotes are never served. Each partial response increments the `quotation_degraded_responses_total` counter. New HTTP tests cover the case of 1 partner down and the case of 3 partners down. | Without `WithFallback`, the existing tests still get the error and the 502. The load generator counts partial HTTP 200 responses as successes (`cmd/loadgen/run.go:26`, `cmd/loadgen/report.go:44-51`), so the "after" report must show degraded responses next to the success rate. |
+| Timeout and circuit breaker | Both are mandatory. They are wired only in `cmd/quotation-api/main.go` (`cmd/quotation-api/main.go:32-35`), as a wrapper around the partner client that implements `quotation.Quoter`: one circuit breaker per partner, with the timeout applied to each partner call. The call path is cache (when enabled), then circuit breaker, then timeout, then partner. The default values for the timeout and the circuit breaker thresholds must match the SAD (`docs/sad.md`), which sets and justifies these values before the code is written (`README.md:9-12`). The timeout is derived from the caller's context, so cancellation by the caller is preserved. | Without this wiring, the direct `partner.NewClient()` and the two-argument `NewService` keep their current behavior, and the existing cancellation test remains valid. |
+| Cache and circuit breaker | A per-partner resilience decorator implements `quotation.Quoter`. Design decision: the cache is enabled by an explicit `WithCache` option on that decorator, not on `Service`, and is consulted before the circuit breaker. There is one circuit breaker per partner. | The cache remains disabled by default, the same as the other options. The direct client used by existing tests remains unchanged. |
+| Parallelization bonus | `WithParallel`, disabled by default, to be done after the mandatory scope and its evidence, as the assignment asks (`README.md:406-412`). | Without `WithParallel`, calls remain serial and `TestQuoteCallsThePartnersSerially` stays green. |
+
+Each enabled option gets its own new tests. Because the cache runs before the circuit breaker, a cache hit does not reach the partner or the breaker. The procedure for collecting the circuit breaker evidence will be defined in the SAD.
