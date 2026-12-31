@@ -112,9 +112,9 @@ C4Container
 
   Rel(broker, api, "POST /quotes", "HTTP/JSON · X-Tenant-Id")
   Rel(loadgen, api, "POST /quotes (reproduce load)", "HTTP/JSON · X-Tenant-Id")
-  Rel(api, pslow, "1. Quote, no timeout", "HTTP/JSON")
-  Rel(api, pflaky, "2. Quote; 503 fails quote", "HTTP/JSON")
-  Rel(api, pdeg, "3. Quote, saturates", "HTTP/JSON")
+  Rel(api, pslow, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, pflaky, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, pdeg, "HTTP/JSON quote", "HTTP/JSON")
   Rel(api, otel, "Exports HTTP spans & default metrics (every 10 s)", "OTLP gRPC :4317")
   Rel(otel, jaeger, "Forwards traces", "OTLP")
   Rel(prom, otel, "Scrapes metrics (every 5 s)", "HTTP /metrics")
@@ -136,7 +136,7 @@ C4Container
     ContainerDb(redis, "redis", "Redis :6379", "Per-partner cache: quote:v1:{tenant}:{partner}:{sha256(risk)}, TTL 300 s")
     Container(otel, "otel-collector", "OpenTelemetry Collector :4317/:4318", "Receives OTLP traces (cache/breaker attrs) and business metrics")
     Container(jaeger, "jaeger", "Jaeger :16686", "Stores traces including cache-only and breaker-short-circuited spans")
-    Container(prom, "prometheus", "Prometheus :9090", "Scrapes HTTP, breaker_*, cache_*, partner_requests_total, quotation_responses_total every 5 s")
+    Container(prom, "prometheus", "Prometheus :9090", "Scrapes HTTP, circuit_breaker_*, cache_*, partner_requests_total, quotation_responses_total every 5 s")
   }
 
   System_Ext(pslow, "partner-slow", "Go Mock :8080 (host :9001)")
@@ -146,9 +146,9 @@ C4Container
   Rel(broker, api, "POST /quotes", "HTTP/JSON · X-Tenant-Id")
   Rel(loadgen, api, "POST /quotes (reproduce load)", "HTTP/JSON · X-Tenant-Id")
   Rel(api, redis, "1. GET/SET per-partner cached offer (TTL 300 s)", "Redis TCP :6379")
-  Rel(api, pslow, "2. Miss: breaker, 2.5 s", "HTTP/JSON")
-  Rel(api, pflaky, "2. Miss: skip if open", "HTTP/JSON")
-  Rel(api, pdeg, "2. Miss: cut at 2.5 s", "HTTP/JSON")
+  Rel(api, pslow, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, pflaky, "HTTP/JSON quote", "HTTP/JSON")
+  Rel(api, pdeg, "HTTP/JSON quote", "HTTP/JSON")
   Rel(api, otel, "Exports spans (cache/breaker attrs) & business metrics (10 s)", "OTLP gRPC :4317")
   Rel(otel, jaeger, "Forwards traces", "OTLP")
   Rel(prom, otel, "Scrapes metrics (every 5 s)", "HTTP /metrics")
@@ -160,7 +160,7 @@ C4Container
 2. **Partner HTTP timeout enforced:** Client timeout changes from `0` (infinite wait, `internal/partner/client.go`) to **2.5 s**, counting timeouts as breaker failures (§4.3).
 3. **Per-partner circuit breaker introduced:** Minimal in-house breaker per partner (P3: 3 consecutive failures → 10 s open → up to 3 half-open probes → closes on 1st success) prevents calling degraded/failing partners when open (§4.3).
 4. **Partial fallback replaces all-or-nothing HTTP 502:** When `WithFallback` is enabled in `cmd/quotation-api/main.go`, responses with ≥ 1 healthy/cached partner return **HTTP 200** with an optional `degraded` block listing missing partners; **HTTP 503** is returned only when all partners fail (§4.5).
-5. **Business telemetry added:** Exports `breaker_state`, `breaker_transitions_total`, `breaker_rejected_total`, `cache_requests_total`, `cache_errors_total`, `partner_requests_total`, and `quotation_responses_total`, plus the frozen trace attributes, via the existing `otel-collector` → Prometheus/Jaeger pipeline (§4.3, §3.2).
+5. **Business telemetry added:** Exports `circuit_breaker_state`, `circuit_breaker_transitions_total`, `circuit_breaker_rejected_total`, `cache_requests_total`, `cache_errors_total`, `partner_requests_total`, and `quotation_responses_total`, plus the frozen trace attributes, via the existing `otel-collector` → Prometheus/Jaeger pipeline (§4.3, §3.2).
 6. **Optional parallelization (`WithParallel`):** Planned as a post-evidence bonus on `Service`, disabled by default (§4.6).
 7. **Production topology, DR, and TCO defined:** Azure Brazil South (active) + Brazil Southeast (pilot light) with 5-year WORM audit trail (§5.1, §7, §8).
 
@@ -187,7 +187,7 @@ At least 6 RFs are required, including ≥ 2 created by the architecture. Below 
 
 All "Today" values for **RNF-01**, **RNF-02**, and **RNF-03** come directly from the official baseline measurement in `docs/evidencias/baseline/README.md` (commit `cbc3c1e`, standard load phase: 200 requests, 50 in flight, 2026-12-31 12:15–12:17 BRT).
 
-| ID | Attribute | Metric | Today ([baseline evidence](docs/evidencias/baseline/README.md)) | Target (Proposal, Pre-Parallel) | Measurement Method | Origin of Target & Evidence |
+| ID | Attribute | Metric | Today ([baseline evidence](evidencias/baseline/README.md)) | Target (Proposal, Pre-Parallel) | Measurement Method | Origin of Target & Evidence |
 |---|---|---|---|---|---|---|
 | **RNF-01** | Performance | p95 latency of `POST /quotes` under standard load (200 req, 50 in flight) | **8.01 s** (loadgen client-side, official; Jaeger root span control: **8,009.149 ms**; Prometheus `[5m]` visual: ~9.70 s) | **≤ 2.5 s** | Official value: `loadgen` output, **load phase only** (`cmd/loadgen/report.go:121-136`), identical in "before" and "after" (client-side). Prometheus `histogram_quantile(0.95, ...[5m])` is server-side visual evidence only (`README.md:439-440`; `docs/evidencias/baseline/README.md:86-88`) because it includes the 10 baseline requests and linearly interpolates inside the 7.5–10 s bucket. | Single-partner timeout ceiling (2.5 s) plus cache-served fast path; broker waits with customer present. Evidence: `docs/evidencias/baseline/README.md` + post-PoC run. |
 | **RNF-02** | Performance | p99 latency of `POST /quotes` under standard load (200 req, 50 in flight) | **8.03 s** (loadgen client-side, official; Jaeger root span control: **8,031.675 ms**) | **≤ 5.0 s** | Official value: `loadgen` output, **load phase only**, p99. Note: the 10 cold requests (4.8% of 210 total) can shift p99. Justified vs. sequential worst case (3 × 2.5 s = 7.5 s): under steady load, cache hits and open-breaker short-circuits prevent hitting all 3 timeouts on the same tail request. | Bounds tail latency to at most one slow partner plus one partial timeout. Evidence: `docs/evidencias/baseline/README.md` + post-PoC run. |
@@ -271,7 +271,7 @@ These values are frozen for the PoC. A later change requires a new recorded deci
 
 1. **Closed (`0`):** Calls pass through to the partner client. Consecutive failures increment the failure counter; any success resets it to 0. Reaching 3 consecutive failures transitions to **Open**.
 2. **Half-Open (`1`):** Allows up to 3 probe calls. On the 1st success, transitions to **Closed**; on any failure, transitions immediately back to **Open** for another 10 s. Excess calls beyond the 3 probes are short-circuited.
-3. **Open (`2`):** **The partner is NOT called** — no HTTP connection is opened. Calls return `ErrCircuitOpen` immediately (short-circuit) and increment `breaker_rejected_total`. After 10 s elapse, the next incoming request transitions the breaker to **Half-Open**.
+3. **Open (`2`):** **The partner is NOT called** — no HTTP connection is opened. Calls return `ErrCircuitOpen` immediately (short-circuit) and increment `circuit_breaker_rejected_total`. After 10 s elapse, the next incoming request transitions the breaker to **Half-Open**.
 
 | Call Outcome | Counts as |
 |---|---|
@@ -298,15 +298,17 @@ All business metrics are OpenTelemetry instruments. Prometheus exposition append
 
 | OTel instrument | Prometheus name | Kind | Attributes and values |
 |---|---|---|---|
-| `breaker.state` | `breaker_state` | Gauge | `partner`. Values: `0` closed, `1` half-open, `2` open. |
-| `breaker.transitions` | `breaker_transitions_total` | Counter | `partner`, `from`, `to`. |
-| `breaker.rejected` | `breaker_rejected_total` | Counter | `partner`. Incremented when a call is short-circuited. |
+| `circuit_breaker.state` | `circuit_breaker_state` | Gauge | `partner`. Values: `0` closed, `1` half-open, `2` open. |
+| `circuit_breaker.transitions` | `circuit_breaker_transitions_total` | Counter | `partner`, `from`, `to`. State values on `from` and `to`: `closed`, `open`, `half_open`. |
+| `circuit_breaker.rejected` | `circuit_breaker_rejected_total` | Counter | `partner`. Incremented when a call is short-circuited. |
 | `partner.requests` | `partner_requests_total` | Counter | `partner`, `outcome` in `{success, error, timeout, rejected}`. |
 | `cache.requests` | `cache_requests_total` | Counter | `partner`, `result` in `{hit, miss}`. |
 | `cache.errors` | `cache_errors_total` | Counter | `operation` in `{get, set}`. |
 | `quotation.responses` | `quotation_responses_total` | Counter | `outcome` in `{complete, partial, refused}`, `degraded` in `{true, false}`. This is the dedicated degraded-response counter. There is no `stale` outcome, because expired quotes are never served. |
 
-Partner latency reuses the existing histogram `http_client_request_duration_seconds`, grouped by `server_address`. That reuse is declared here.
+Partner latency reuses the existing histogram `http_client_request_duration_seconds`, grouped by `server_address, server_port`. That pair is what separates the three partners when the API runs with `make run` (`localhost:9001`, `localhost:9002`, `localhost:9003`); grouping by `server_address` alone collapses them (`docs/evidencias/baseline/README.md:110-117`). That reuse is declared here.
+
+`http_client_request_duration_seconds` is client-side and records each HTTP attempt to a partner. The base client sends that attempt through the instrumented transport (`internal/partner/client.go:28`, `internal/partner/client.go:45`; `internal/platform/telemetry.go:94-95`). A call that is short-circuited by the breaker, or served from cache, never reaches `http.Do`, so it does not enter this histogram.
 
 Trace attributes:
 - `breaker.state` and `breaker.short_circuited=true` on the partner span, or on an internal span when the call is short-circuited.
@@ -316,11 +318,13 @@ Trace attributes:
 Forbidden in any metric attribute or trace attribute: CPF / `driver.document`, plate / `vehicle.plate`, `quote_id`, and the cache key.
 
 PromQL used for the breaker and response panels:
-- `breaker_state{partner="partner-flaky"}`
-- `sum by (partner, from, to) (breaker_transitions_total{partner="partner-flaky"})`
-- `sum by (partner) (breaker_rejected_total)`
+- `circuit_breaker_state{partner="partner-flaky"}`
+- `sum by (partner, from, to) (increase(circuit_breaker_transitions_total{partner="partner-flaky"}[5m]))`
+- `sum by (partner) (circuit_breaker_rejected_total)`
 - `sum by (outcome, degraded) (quotation_responses_total)`
 - `sum by (partner, result) (cache_requests_total)`
+
+Breaker-step evidence is one graph that overlays the `circuit_breaker_state` gauge with `increase(circuit_breaker_transitions_total[5m])` by `from` and `to`. The legend must say that the half-open state lasts less than the 10 s export interval, so the transitions counter is what proves each transition.
 
 ### 4.4 Cache
 
@@ -453,7 +457,7 @@ Refused response, HTTP 503:
 - **Decision (design decision):** Planned as an explicit functional option `WithParallel` on `Service`, **off by default**, implemented **only after** the mandatory sequential PoC evidence is captured and validated (`README.md:404-413`).
 - **Behavior on partial failure:** Uses concurrent goroutines per partner (bounded to the 3 partners per request) and aggregates results using the **exact same** fallback and `degraded` contract (§4.5) and the **exact same** circuit breaker and timeout parameters (§4.3: P3, 10 s open, 2.5 s timeout). Any change to thresholds or timeout requires a new recorded architectural decision.
 - **Discarded alternative:** Enabling parallelization from the start — rejected because it alters p95 baselines and masks whether the mandatory resilience mechanisms alone meet the RNF targets.
-- **Cache semantics:** `WithParallel` would not change cache semantics. It would change only miss latency and the concurrency seen by the partners.
+- **Cache semantics:** `WithParallel` would not change cache semantics: the key, TTL, tenant isolation, and fail-open rules stay the same. Cache misses would be fetched concurrently, which lowers miss latency and creates a thundering-herd risk on a cold cache, and concurrency seen by `partner-degrading` rises.
 - **Negative consequence accepted:** Calling all three partners concurrently increases simultaneous in-flight calls to `partner-degrading`, acting as an aggravating trigger for Known Limit **L1** (§4.8) since bulkheads are out of scope.
 
 ### 4.7 C4 Level 3 — `quotation-api`: Protected Slice
@@ -469,7 +473,7 @@ C4Component
     Component(cache, "Redis Cache", "internal/resilience [Proposal]", "Key quote:v1:{tenant}:{partner}:{sha256(risk)}; TTL 300 s; fail-closed on empty tenant")
     Component(breaker, "Circuit Breaker", "internal/resilience [Proposal]", "1 per partner; P3 (3 failures), 10 s open, up to 3 probes, closes on 1st success")
     Component(client, "Partner HTTP Client", "internal/partner/client.go", "HTTP client with 2.5 s Timeout [Proposal]")
-    Component(metrics, "Business Telemetry", "internal/resilience [Proposal]", "breaker_state, breaker_transitions_total, breaker_rejected_total, cache_requests_total, cache_errors_total, partner_requests_total, quotation_responses_total")
+    Component(metrics, "Business Telemetry", "internal/resilience [Proposal]", "circuit_breaker_state, circuit_breaker_transitions_total, circuit_breaker_rejected_total, cache_requests_total, cache_errors_total, partner_requests_total, quotation_responses_total")
   }
 
   ContainerDb(redis, "redis", "Redis :6379", "Per-partner quote cache")
@@ -541,7 +545,7 @@ Because breaker state lives in process memory (zero external coordination depend
 
 ## 6. Operations and Change Management *(Skeleton — TODO)*
 
-> **TODO (post-PoC):** Complete operational runbooks, SLO alert rules (aligned exclusively with the frozen metrics in §4.3: `breaker_state`, `breaker_transitions_total`, `breaker_rejected_total`, `http_client_request_duration_seconds`, `partner_requests_total`, `cache_requests_total`, `cache_errors_total`, `quotation_responses_total`), secret rotation procedures, and change management workflows for tuning TTL, breaker thresholds, and onboarding new partner insurers.
+> **TODO (post-PoC):** Complete operational runbooks, SLO alert rules (aligned exclusively with the frozen metrics in §4.3: `circuit_breaker_state`, `circuit_breaker_transitions_total`, `circuit_breaker_rejected_total`, `http_client_request_duration_seconds`, `partner_requests_total`, `cache_requests_total`, `cache_errors_total`, `quotation_responses_total`), secret rotation procedures, and change management workflows for tuning TTL, breaker thresholds, and onboarding new partner insurers.
 
 ---
 
@@ -588,14 +592,16 @@ All cloud resources in this section are **production design proposals**, not pro
 3. **Impact:** Cache hit rate drops to 0% (partner cost temporarily returns to R$ 316,800/month run rate); cold-cache burst can saturate `partner-degrading` (**L1**, §4.8), triggering 2.5 s timeouts and degraded HTTP 200 responses.
 4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically).
 5. **Degraded-mode cost:** With the cache unavailable, partner queries return to the uncached run rate of **R$ 14,400/day** (`README.md:588`). A 15-minute total loss, at a uniform share of that daily volume, costs up to **R$ 150** in partner queries (15/1,440 × R$ 14,400). The monthly run rate while the cache stays down is **R$ 316,800**.
+6. **What degrades and what stops:** Quoting continues. What degrades is latency and partner cost, and a cold-cache burst can produce partial responses when `partner-degrading` saturates. What stops is cache service: Redis GETs and SETs fail until Redis returns. Quote serving itself does not stop.
 
 ### 7.5 Scenario (b): One Partner Insurer Down for 6 Hours
 
-1. **Detection:** 3 consecutive failures open that partner's circuit breaker (per replica); `breaker_state` transitions to `2` (open) and `breaker_transitions_total` increments.
+1. **Detection:** 3 consecutive failures open that partner's circuit breaker (per replica); `circuit_breaker_state` transitions to `2` (open) and `circuit_breaker_transitions_total` increments.
 2. **Immediate behavior:** All non-cached calls to the failing partner are short-circuited for 10 s windows (up to 3 half-open probes every 10 s per replica). Quotes continue returning **HTTP 200** with offers from the remaining 2 partners plus the `degraded` block (§4.5).
 3. **Impact:** Valid cache entries (< 300 s) for the failing partner continue to be served until they expire; after 300 s, quotes omit that partner. No cascading latency impact on healthy partners.
 4. **Recovery:** Automatic — the first successful half-open probe after the partner recovers closes the breaker without manual intervention.
 5. **Degraded-mode cost:** Six hours is one quarter of a business day. Uncached partner spend for that window at the full three-partner rate is **R$ 3,600** (6/24 × R$ 14,400). After cached entries for the failed partner expire (300 s), that partner is not called except for half-open probes, so paid calls fall to the two healthy partners: about **R$ 2,400** for the six hours, plus probes. With 2 replicas, 3 probes every 10 s for 6 hours is at most 2 × 3 × 2,160 = 12,960 probes, or **R$ 518.40**. These figures are calculations from the assignment volume and the frozen probe limits, not measurements.
+6. **What degrades and what stops:** Quoting continues as HTTP 200 with the offers that are still available. What degrades is the response: after the 300 s cache window, the failed partner is omitted and the `degraded` block names it. What stops is ordinary traffic to that partner while its breaker is open; only half-open probes still call it.
 
 ### 7.6 Scenario (c): Zone Loss and Full Region Loss
 
@@ -606,6 +612,7 @@ All cloud resources in this section are **production design proposals**, not pro
   3. Switch DNS / Traffic Manager failover to Brazil Southeast.
   4. Reconcile any audit gap (up to **RPO ≤ 15 min** from Object Replication lag) once Brazil South recovers.
 - **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Over the ≤ 4 h RTO, that cold-cache window costs up to **R$ 2,400**.
+- **What degrades and what stops:** On a single zone loss, quoting continues on the surviving replica; what stops is traffic to the failed zone, and Redis may degrade for up to 5 minutes during failover. On a full region loss, quoting in Brazil South stops until failover completes (RTO ≤ 4 h). After failover, quoting resumes in Brazil Southeast; what degrades is cost and latency while the new cache is cold.
 - **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**, plus up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
 
 ### 7.7 Production Deployment Diagram (Proposal)
@@ -757,16 +764,16 @@ All on-premise and personnel figures below are **ASSUMPTIONS without vendor quot
 
 Two distinct financial questions are answered separately:
 1. **Break-even hit rate (`h*`):** Minimum hit rate needed for monthly partner savings to cover the additional monthly cloud infrastructure cost (R$ 2,198.74–2,403.08/month):
-   `h* = Additional monthly cost ÷ R$ 316,800 = 0.0070 to 0.0076` (**~0.7% to 0.8%**).
+   `h* = Additional monthly cost ÷ R$ 316,800 = 0.0069 to 0.0076` (**~0.7% to 0.8%**). The unrounded quotients are 2,198.74 / 316,800 = 0.006940 and 2,403.08 / 316,800 = 0.007585.
 2. **Payback period (in months):** Time for monthly savings at a given hit rate to recover one month of additional infrastructure cost:
    `Payback = Additional monthly cost ÷ Monthly savings(h)`.
 
 | Assumed Hit Rate (`h`) | Monthly Savings | Break-Even Hit Rate (`h*`) | Payback Period (Months) |
 |---|---:|---:|---:|
-| 5% | R$ 15,840 | 0.0070 – 0.0076 (~0.7%–0.8%) | **0.14 – 0.15 month** (< 5 days) |
-| 20% | R$ 63,360 | 0.0070 – 0.0076 (~0.7%–0.8%) | **0.035 – 0.038 month** (~1 day) |
-| **30% (A-01)** | **R$ 95,040** | **0.0070 – 0.0076 (~0.7%–0.8%)** | **0.023 – 0.025 month** (< 1 day) |
-| 40% | R$ 126,720 | 0.0070 – 0.0076 (~0.7%–0.8%) | **0.018 – 0.019 month** (< 1 day) |
+| 5% | R$ 15,840 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.14 – 0.15 month** (< 5 days) |
+| 20% | R$ 63,360 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.035 – 0.038 month** (~1 day) |
+| **30% (A-01)** | **R$ 95,040** | **0.0069 – 0.0076 (~0.7%–0.8%)** | **0.023 – 0.025 month** (< 1 day) |
+| 40% | R$ 126,720 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.017 – 0.019 month** (< 1 day) |
 
 #### Total Monthly Comparison (Cloud vs. On-Premise)
 
@@ -776,7 +783,8 @@ Two distinct financial questions are answered separately:
 | **Cloud Azure — with estimated operations (ASSUMPTION)** | **4,233** | **8,396** |
 | **Equivalent On-Premise — with operations (ASSUMPTION)** | **15,500** | **43,000** |
 
-- **Verdict:** **Cloud Azure (Brazil South active + Brazil Southeast pilot light)** is financially superior under current assumptions, costing **R$ 4,233–8,396/month** (with operations) versus **R$ 15,500–43,000/month** on-premise. The cache pays for the entire cloud infrastructure in **less than 1 month** across the entire 5%–40% sensitivity range, breaking even at **~0.8% hit rate**.
+- **Rounding:** The 5-year monthly averages are the Year 5 BRL totals divided by 60 and rounded to the nearest real: 133,961 / 60 = 2,232.68 → **2,233**, and 143,731 / 60 = 2,395.52 → **2,396**. Adding the operations assumption to those rounded averages gives 2,233 + 2,000 = **4,233** and 2,396 + 6,000 = **8,396**.
+- **Verdict:** **Cloud Azure (Brazil South active + Brazil Southeast pilot light)** is financially superior under current assumptions, costing **R$ 4,233–8,396/month** (with operations) versus **R$ 15,500–43,000/month** on-premise. The cache pays for the entire cloud infrastructure in **less than 1 month** across the entire 5%–40% sensitivity range, breaking even at **~0.7%–0.8% hit rate**.
 - **Reversal trigger:** If real vendor quotes for an equivalent two-site on-premise setup with 5-year WORM and operations come in below **~R$ 8,400/month**, this hosting verdict reverses and §5.1 must be revisited.
 
 ### 8.7 Cost Limits and Open Items
