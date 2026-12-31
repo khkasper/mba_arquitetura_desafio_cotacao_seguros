@@ -86,7 +86,74 @@ func openBreakerPartners() []platform.Partner {
 	}
 }
 
+type countingQuoter struct {
+	next  quotation.Quoter
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (c *countingQuoter) Quote(ctx context.Context, p platform.Partner, request any) (partner.Quote, error) {
+	c.mu.Lock()
+	if c.calls == nil {
+		c.calls = map[string]int{}
+	}
+	c.calls[p.Name]++
+	c.mu.Unlock()
+	return c.next.Quote(ctx, p, request)
+}
+
+func (c *countingQuoter) callCount(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls[name]
+}
+
+type prefixCountingStore struct {
+	inner cache.Store
+	mu    sync.Mutex
+	gets  map[string]int
+	sets  map[string]int
+}
+
+func (s *prefixCountingStore) Get(ctx context.Context, key string) ([]byte, error) {
+	s.mu.Lock()
+	if s.gets == nil {
+		s.gets = map[string]int{}
+	}
+	s.gets[key]++
+	s.mu.Unlock()
+	return s.inner.Get(ctx, key)
+}
+
+func (s *prefixCountingStore) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	s.mu.Lock()
+	if s.sets == nil {
+		s.sets = map[string]int{}
+	}
+	s.sets[key]++
+	s.mu.Unlock()
+	return s.inner.Set(ctx, key, value, ttl)
+}
+
+func (s *prefixCountingStore) getCount(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gets[key]
+}
+
+func (s *prefixCountingStore) setCount(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sets[key]
+}
+
 func newOpenBreakerService(t *testing.T, partners []platform.Partner, client quotation.Quoter, clock *openBreakerClock, store cache.Store) (*quotation.Service, *resilience.Group) {
+	t.Helper()
+	service, group, _ := newCountedOpenBreakerService(t, partners, client, clock, store)
+	return service, group
+}
+
+func newCountedOpenBreakerService(t *testing.T, partners []platform.Partner, client quotation.Quoter, clock *openBreakerClock, store cache.Store) (*quotation.Service, *resilience.Group, *countingQuoter) {
 	t.Helper()
 	group := resilience.NewGroup(partners, client, resilience.Config{
 		FailureThreshold:         3,
@@ -95,14 +162,15 @@ func newOpenBreakerService(t *testing.T, partners []platform.Partner, client quo
 		HalfOpenSuccessThreshold: 1,
 		Now:                      clock.Now,
 	})
-	service := quotation.NewService(partners, group, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
+	admissions := &countingQuoter{next: group}
+	service := quotation.NewService(partners, admissions, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
 		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second)
 		if err != nil {
 			t.Fatalf("NewCachedQuoter: %v", err)
 		}
 		return cached
 	}), quotation.WithFallback())
-	return service, group
+	return service, group, admissions
 }
 
 func openPartnerBreaker(t *testing.T, service *quotation.Service, client *openBreakerClient, partnerName, plate string) {
@@ -144,7 +212,7 @@ func TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker(t *testing.
 	client := &openBreakerClient{}
 	partners := openBreakerPartners()
 	store := cache.NewMemory(clock.Now)
-	service, group := newOpenBreakerService(t, partners, client, clock, store)
+	service, group, admissions := newCountedOpenBreakerService(t, partners, client, clock, store)
 
 	seed, err := service.Quote(context.Background(), "corretora-a", openBreakerRequest("ABC1D23"))
 	if err != nil {
@@ -157,6 +225,7 @@ func TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker(t *testing.
 		t.Fatalf("breaker state %s, want open", got)
 	}
 	callsBefore := client.callCount("partner-flaky")
+	admissionsBefore := admissions.callCount("partner-flaky")
 
 	response, err := service.Quote(context.Background(), "corretora-a", openBreakerRequest("ABC1D23"))
 	if err != nil {
@@ -164,6 +233,9 @@ func TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker(t *testing.
 	}
 	if client.callCount("partner-flaky") != callsBefore {
 		t.Fatal("open breaker cache hit still called the client")
+	}
+	if admissions.callCount("partner-flaky") != admissionsBefore {
+		t.Fatal("open breaker cache hit still admitted the breaker")
 	}
 	if group.Breaker("partner-flaky").State() != resilience.StateOpen {
 		t.Fatal("cache hit changed the open breaker state")
@@ -182,11 +254,7 @@ func TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker(t *testing.
 		t.Fatalf("premium %d, want cached %d", hit.PremiumCents, seeded.PremiumCents)
 	}
 	if response.Degraded != nil {
-		for _, missing := range response.Degraded.MissingPartners {
-			if missing.Partner == "partner-flaky" {
-				t.Fatalf("cached partner listed as degraded: %+v", response.Degraded)
-			}
-		}
+		t.Fatalf("complete cache hit carried degraded: %+v", response.Degraded)
 	}
 }
 
@@ -194,7 +262,8 @@ func TestOpenBreakerWithoutCacheEntryMarksCircuitOpen(t *testing.T) {
 	clock := &openBreakerClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	client := &openBreakerClient{}
 	partners := openBreakerPartners()
-	store := cache.NewMemory(clock.Now)
+	inner := cache.NewMemory(clock.Now)
+	store := &prefixCountingStore{inner: inner}
 	service, group := newOpenBreakerService(t, partners, client, clock, store)
 
 	openPartnerBreaker(t, service, client, "partner-flaky", "XYZ9K88")
@@ -202,6 +271,9 @@ func TestOpenBreakerWithoutCacheEntryMarksCircuitOpen(t *testing.T) {
 		t.Fatalf("breaker state %s, want open", got)
 	}
 	callsBefore := client.callCount("partner-flaky")
+	flakyKey := quotation.QuoteCacheKey("corretora-a", "partner-flaky", openBreakerRequest("ABC1D23"))
+	getsBefore := store.getCount(flakyKey)
+	setsBefore := store.setCount(flakyKey)
 
 	response, err := service.Quote(context.Background(), "corretora-a", openBreakerRequest("ABC1D23"))
 	if err != nil {
@@ -209,6 +281,15 @@ func TestOpenBreakerWithoutCacheEntryMarksCircuitOpen(t *testing.T) {
 	}
 	if client.callCount("partner-flaky") != callsBefore {
 		t.Fatal("open breaker called the client on a cache miss")
+	}
+	if store.getCount(flakyKey) != getsBefore+1 {
+		t.Fatalf("flaky cache reads %d, want one miss read", store.getCount(flakyKey)-getsBefore)
+	}
+	if store.setCount(flakyKey) != setsBefore {
+		t.Fatal("failed open-breaker partner wrote a cache entry")
+	}
+	if _, err := inner.Get(context.Background(), flakyKey); err != cache.ErrMiss {
+		t.Fatalf("failed partner left a cache entry: %v", err)
 	}
 	if response.Degraded == nil {
 		t.Fatal("expected degraded block")
@@ -236,6 +317,13 @@ func TestOpenBreakerDoesNotServeExpiredCacheEntry(t *testing.T) {
 
 	if _, err := service.Quote(context.Background(), "corretora-a", openBreakerRequest("ABC1D23")); err != nil {
 		t.Fatalf("seed: %v", err)
+	}
+	valid, err := service.Quote(context.Background(), "corretora-a", openBreakerRequest("ABC1D23"))
+	if err != nil {
+		t.Fatalf("valid cache read: %v", err)
+	}
+	if quoteByPartner(valid.Quotes, "partner-flaky").Source != "cache" {
+		t.Fatal("seeded entry was not a valid cache hit before expiry")
 	}
 	clock.Advance(300 * time.Second)
 	openPartnerBreaker(t, service, client, "partner-flaky", "XYZ9K88")
@@ -328,10 +416,26 @@ func TestCacheKeyPrefixChangeMissesOldEntries(t *testing.T) {
 	}
 	clock := &openBreakerClock{now: time.Unix(1_700_000_000, 0).UTC()}
 	store := cache.NewMemory(clock.Now)
-	if err := store.Set(context.Background(), "quote:v0:corretora-a:partner-slow:deadbeef", []byte(`{}`), 300*time.Second); err != nil {
+	oldKey := "quote:v0:" + strings.TrimPrefix(key, "quote:v1:")
+	stale := []byte(`{"quote":{"partner":"partner-slow","quote_id":"stale-v0","premium_cents":1,"currency":"BRL","valid_for_seconds":300},"queried_at":"2026-12-31T00:00:00Z"}`)
+	if err := store.Set(context.Background(), oldKey, stale, 300*time.Second); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	if _, err := store.Get(context.Background(), key); err != cache.ErrMiss {
-		t.Fatalf("v1 key hit a different prefix: %v", err)
+
+	client := &openBreakerClient{}
+	partners := []platform.Partner{{Name: "partner-slow", BaseURL: "http://slow"}}
+	service, _ := newOpenBreakerService(t, partners, client, clock, store)
+	response, err := service.Quote(context.Background(), "corretora-a", risk)
+	if err != nil {
+		t.Fatalf("Quote: %v", err)
+	}
+	if client.callCount("partner-slow") != 1 {
+		t.Fatalf("partner calls %d, want 1 after a prefix miss", client.callCount("partner-slow"))
+	}
+	if response.Quotes[0].Source == "cache" || response.Quotes[0].QuoteID == "stale-v0" {
+		t.Fatalf("v0 entry was served: %+v", response.Quotes[0])
+	}
+	if _, err := store.Get(context.Background(), key); err != nil {
+		t.Fatalf("v1 key was not written after the miss: %v", err)
 	}
 }
