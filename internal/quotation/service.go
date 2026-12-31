@@ -14,7 +14,6 @@ const (
 	reasonCircuitOpen   = "circuit_open"
 	reasonTimeout       = "timeout"
 	reasonUpstreamError = "upstream_error"
-	circuitOpenReason   = "circuit open"
 )
 
 type Quoter interface {
@@ -110,8 +109,7 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 }
 
 func missingReason(ctx context.Context, err error) string {
-	var failure *partner.Error
-	if errors.As(err, &failure) && failure.Reason == circuitOpenReason {
+	if errors.Is(err, partner.ErrCircuitOpen) {
 		return reasonCircuitOpen
 	}
 	if partner.Classify(ctx, err) == partner.OutcomeTimeout {

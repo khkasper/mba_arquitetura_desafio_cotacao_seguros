@@ -66,7 +66,7 @@ func TestFallbackTimeoutAndCircuitOpenReasons(t *testing.T) {
 	quoter := &selectiveFallbackQuoter{
 		failOn: map[string]error{
 			"partner-flaky":     &partner.Error{Partner: "partner-flaky", Reason: "timeout", Err: timeoutError{}},
-			"partner-degrading": &partner.Error{Partner: "partner-degrading", Reason: "circuit open", Err: errors.New("circuit open")},
+			"partner-degrading": &partner.Error{Partner: "partner-degrading", Reason: "circuit open", Err: partner.ErrCircuitOpen},
 		},
 		premium: map[string]int64{"partner-slow": 180000},
 	}
@@ -130,6 +130,18 @@ func TestFallbackCompleteResponseOmitsDegraded(t *testing.T) {
 	}
 	if len(response.Quotes) != 3 {
 		t.Fatalf("%d quotes, want 3", len(response.Quotes))
+	}
+}
+
+func TestMissingReasonUsesCircuitOpenSentinel(t *testing.T) {
+	wrapped := &partner.Error{Partner: "partner-flaky", Reason: "circuit open", Err: partner.ErrCircuitOpen}
+	if got := missingReason(context.Background(), wrapped); got != reasonCircuitOpen {
+		t.Fatalf("wrapped sentinel mapped to %q, want circuit_open", got)
+	}
+
+	sameText := &partner.Error{Partner: "partner-flaky", Reason: "circuit open", Err: errors.New("circuit open")}
+	if got := missingReason(context.Background(), sameText); got != reasonUpstreamError {
+		t.Fatalf("same Reason text with a different Err mapped to %q, want upstream_error", got)
 	}
 }
 

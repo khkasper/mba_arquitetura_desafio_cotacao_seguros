@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 )
+
+// ErrCircuitOpen is the sentinel for a short-circuited partner call.
+var ErrCircuitOpen = errors.New("circuit open")
 
 type Quote struct {
 	Partner         string `json:"partner"`
