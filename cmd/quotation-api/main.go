@@ -73,12 +73,24 @@ func main() {
 	}
 
 	partnerClient := partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))
+	partnerNames := make([]string, 0, len(cfg.Partners))
+	for _, p := range cfg.Partners {
+		partnerNames = append(partnerNames, p.Name)
+	}
 	breakers := resilience.NewGroup(cfg.Partners, partnerClient, resilience.Config{
 		FailureThreshold:         cfg.BreakerFailureThreshold,
 		OpenTimeout:              cfg.BreakerOpenDuration,
 		HalfOpenMaxProbes:        cfg.BreakerHalfOpenProbes,
 		HalfOpenSuccessThreshold: 1,
+		OnTransition: func(partner string, from, to resilience.State) {
+			resilience.RecordBreakerTransition(partner, from, to)
+		},
 	})
+	if err := resilience.BindBreakerState(breakers); err != nil {
+		log.Fatalf("quotation-api: breaker metrics: %v", err)
+	}
+	resilience.InitSeries(partnerNames)
+	quotation.InitResponseSeries()
 	store := cache.NewRedis(redisClient, cfg.RedisTimeout)
 
 	api := quotation.NewAPI(

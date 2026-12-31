@@ -390,6 +390,18 @@ seção 6 do seu SAD vai ter que explicar quem olha aquilo.
 - **Não conta:** métrica citada na documentação que o código não emite. É a regra 1 aplicada ao código:
   o nome declarado no README do processo é procurado no repositório.
 
+Business metric names as they appear in Prometheus (plan #24; frozen in `docs/sad.md` §4.3):
+
+- `circuit_breaker_state{partner}` — recorded state: `0` closed, `1` half_open, `2` open
+- `circuit_breaker_transitions_total{partner,from,to}` — `from`/`to` in `{closed,open,half_open}`
+- `partner_requests_total{partner,outcome}` — `outcome` in `{success,error,timeout,rejected,canceled}`
+- `cache_requests_total{partner,result}` — `result` in `{hit,miss}`
+- `cache_errors_total{operation}` — `operation` in `{get,set}`
+- `quotation_responses_total{outcome}` — `outcome` in `{complete,partial,refused}`; `partial` is the degraded response
+- Partner latency reuses `http_client_request_duration_seconds` grouped by `server_address,server_port`
+
+Trace markings: internal span `resilience.quote` (`circuit_breaker.short_circuited`, `cache.result`); root span `cache.result=all_hit|partial|none`.
+
 ### 5. Testes
 
 `make test` tem que passar, incluindo os testes que já vieram. Quebrar o que já existe para o seu código

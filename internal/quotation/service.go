@@ -27,6 +27,7 @@ type Service struct {
 	partners []platform.Partner
 	quoter   Quoter
 	fallback bool
+	cache    bool
 }
 
 // NewService builds the aggregator. The two-argument call keeps the base
@@ -49,6 +50,7 @@ func WithCache(wrap func(Quoter) Quoter) Option {
 		if wrap == nil {
 			return
 		}
+		s.cache = true
 		s.quoter = wrap(s.quoter)
 	}
 }
@@ -74,22 +76,34 @@ func (e *UnavailableError) Error() string {
 func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Response, error) {
 	start := time.Now()
 	forPartner := PartnerRequest{Broker: tenant, Request: request}
+	cacheSkipped := !s.cache || tenant == ""
+	cacheHits := 0
+	shortCircuits := 0
 
 	quotes := make([]partner.Quote, 0, len(s.partners))
 	missing := make([]MissingPartner, 0)
 	for _, p := range s.partners {
 		quote, err := s.quoter.Quote(ctx, p, forPartner)
 		if err != nil {
+			if errors.Is(err, partner.ErrCircuitOpen) {
+				shortCircuits++
+			}
 			if ctx.Err() != nil || !s.fallback {
+				annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, "", false)
 				return Response{}, err
 			}
 			missing = append(missing, MissingPartner{Partner: p.Name, Reason: missingReason(ctx, err)})
 			continue
 		}
+		if quote.Source == "cache" {
+			cacheHits++
+		}
 		quotes = append(quotes, quote)
 	}
 
 	if s.fallback && len(quotes) == 0 {
+		RecordQuotationResponse(outcomeRefused)
+		annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, outcomeRefused, true)
 		return Response{}, &UnavailableError{Missing: missing}
 	}
 
@@ -102,9 +116,13 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 		Quotes:    quotes,
 		ElapsedMs: time.Since(start).Milliseconds(),
 	}
+	outcome := outcomeComplete
 	if s.fallback && len(missing) > 0 {
 		response.Degraded = &Degraded{MissingPartners: missing}
+		outcome = outcomePartial
 	}
+	RecordQuotationResponse(outcome)
+	annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, outcome, false)
 	return response, nil
 }
 

@@ -2,7 +2,10 @@ package resilience
 
 import (
 	"context"
+	"net/http/httptrace"
 	"sync"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
@@ -36,6 +39,26 @@ func (g *Group) Breaker(partnerName string) *Breaker {
 	return g.breakers[partnerName]
 }
 
+func (g *Group) partnerNames() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	names := make([]string, 0, len(g.breakers))
+	for name := range g.breakers {
+		names = append(names, name)
+	}
+	return names
+}
+
+// RecordedBreakerState returns the stored state for partner, or closed when
+// the partner has no breaker yet.
+func (g *Group) RecordedBreakerState(partnerName string) string {
+	breaker := g.Breaker(partnerName)
+	if breaker == nil {
+		return string(StateClosed)
+	}
+	return string(breaker.RecordedState())
+}
+
 func (g *Group) breakerFor(name string) *Breaker {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -48,10 +71,20 @@ func (g *Group) breakerFor(name string) *Breaker {
 }
 
 func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (quote partner.Quote, err error) {
+	if !quoteSpanStarted(ctx) {
+		var span trace.Span
+		ctx, span = startQuoteSpan(ctx, p.Name)
+		defer span.End()
+		setQuoteAttr(ctx, attrCacheResult("skipped"))
+	}
+
 	breaker := g.breakerFor(p.Name)
 
-	adm := breaker.admit()
+	adm := breaker.admit(ctx)
+	setQuoteAttr(ctx, attrBreakerState(breaker.RecordedState()), attrShortCircuited(!adm.allowed))
 	if !adm.allowed {
+		RecordPartnerRequest(p.Name, "rejected")
+		setQuoteAttr(ctx, attrPartnerOutcome("rejected"))
 		return partner.Quote{}, &partner.Error{
 			Partner: p.Name,
 			Reason:  "circuit open",
@@ -59,19 +92,32 @@ func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (quo
 		}
 	}
 
+	var sentOnce sync.Once
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() {
+			sentOnce.Do(func() { breaker.markSent(adm) })
+		},
+	})
+
 	var once sync.Once
 	release := func(kind outcomeKind) {
-		once.Do(func() { breaker.record(adm, kind) })
+		once.Do(func() { breaker.record(traced, adm, kind) })
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			release(outcomeFailure)
+			RecordPartnerRequest(p.Name, "error")
+			setQuoteAttr(traced, attrPartnerOutcome("error"))
 			panic(recovered)
 		}
-		release(classifyOutcome(ctx, err))
+		kind := classifyOutcome(ctx, err)
+		release(kind)
+		outcome := partnerOutcome(ctx, err)
+		RecordPartnerRequest(p.Name, outcome)
+		setQuoteAttr(traced, attrPartnerOutcome(outcome))
 	}()
 
-	return g.next.Quote(ctx, p, request)
+	return g.next.Quote(traced, p, request)
 }
 
 func classifyOutcome(ctx context.Context, err error) outcomeKind {
@@ -83,4 +129,8 @@ func classifyOutcome(ctx context.Context, err error) outcomeKind {
 	default:
 		return outcomeFailure
 	}
+}
+
+func partnerOutcome(ctx context.Context, err error) string {
+	return string(partner.Classify(ctx, err))
 }
