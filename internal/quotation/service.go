@@ -34,7 +34,8 @@ func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Ser
 }
 
 // WithCache wraps the service quoter with a cache decorator. The wrap function
-// is injected so quotation does not import resilience (DEC-029).
+// is injected so quotation does not import resilience, which would create an
+// import cycle.
 func WithCache(wrap func(Quoter) Quoter) Option {
 	return func(s *Service) {
 		if wrap == nil {
