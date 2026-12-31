@@ -333,7 +333,7 @@ Trace attributes (**design decision**):
 
 **Design decision — cache hit accounting.** A cache hit does not call the partner. `partner_requests_total` is not incremented. The hit is counted in `cache_requests_total{result="hit"}`. On `resilience.quote`, `cache.result=hit` and `partner.outcome` is absent.
 
-**Design decision — breaker transition log.** Each transition writes one structured `slog` record at level INFO: `msg="breaker_transition"`, fields `partner`, `from`, `to` (`closed|open|half_open`), and `calls_sent` (probe calls admitted during the half-open period, set when leaving `half_open`; `0` otherwise). The log timestamp lets the evidence measure half-open duration. The record contains no PII.
+**Design decision — breaker transition log.** Each transition writes one structured `slog` record at level INFO: `msg="breaker_transition"`, fields `partner`, `from`, `to` (`closed|open|half_open`), `calls_sent`, and `half_open_probes`. `calls_sent` is the per-partner monotonic counter of calls actually sent to that partner since process start: admitted by the breaker, excluding cache hits and short-circuits. It maps 1:1 to the partner-mock `X-Partner-Seq` sequence (`README.md:632`), which lets evidence show where each opening happened relative to the 49–57 burst. `half_open_probes` is the number of probe calls admitted during the half-open period, set when leaving `half_open`, and `0` otherwise. The log timestamp lets the evidence measure half-open duration. The record contains no PII.
 
 Forbidden in any metric attribute or trace attribute: CPF / `driver.document`, plate / `vehicle.plate`, `quote_id`, and the cache key.
 
