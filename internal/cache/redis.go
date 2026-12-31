@@ -29,13 +29,17 @@ func (r *Redis) Get(ctx context.Context, key string) ([]byte, error) {
 	defer cancel()
 
 	value, err := r.client.Get(ctx, key).Bytes()
-	if errors.Is(err, redis.Nil) {
-		return nil, ErrMiss
-	}
 	if err != nil {
-		return nil, err
+		return nil, mapGetErr(err)
 	}
 	return value, nil
+}
+
+func mapGetErr(err error) error {
+	if errors.Is(err, redis.Nil) {
+		return ErrMiss
+	}
+	return err
 }
 
 func (r *Redis) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {

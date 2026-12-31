@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/cache"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
@@ -66,25 +68,6 @@ func (s *errorStore) Get(context.Context, string) ([]byte, error) {
 func (s *errorStore) Set(context.Context, string, []byte, time.Duration) error {
 	s.sets.Add(1)
 	return s.setErr
-}
-
-type blockingStore struct {
-	started chan struct{}
-}
-
-func (s *blockingStore) Get(ctx context.Context, _ string) ([]byte, error) {
-	select {
-	case <-s.started:
-	default:
-		close(s.started)
-	}
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func (s *blockingStore) Set(ctx context.Context, _ string, _ []byte, _ time.Duration) error {
-	<-ctx.Done()
-	return ctx.Err()
 }
 
 func sampleRisk() quotation.Request {
@@ -408,19 +391,63 @@ func TestStoreErrorFallsThroughToTheQuoter(t *testing.T) {
 
 func TestStoreTimeoutFallsThroughToTheQuoter(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
-	store := &blockingStore{started: make(chan struct{})}
+	timeout := 30 * time.Millisecond
+	client := redis.NewClient(&redis.Options{
+		Addr:                  "127.0.0.1:1",
+		MaxRetries:            -1,
+		DialTimeout:           timeout,
+		ReadTimeout:           timeout,
+		WriteTimeout:          timeout,
+		PoolTimeout:           timeout,
+		ContextTimeoutEnabled: true,
+	})
+	t.Cleanup(func() { _ = client.Close() })
+	store := cache.NewRedis(client, timeout)
 	next := &countingQuoter{quote: liveQuote()}
-	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 20*time.Millisecond)
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second, timeout)
 
+	start := time.Now()
 	got, err := cached.Quote(context.Background(), platform.Partner{Name: "partner-slow"}, partnerReq("corretora-a"))
 	if err != nil {
 		t.Fatalf("store timeout became a broker error: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("slow store took %s, want the Redis adapter timeout to bound it", elapsed)
 	}
 	if got.QuoteID != liveQuote().QuoteID {
 		t.Fatalf("quote %+v", got)
 	}
 	if next.callCount() != 1 {
 		t.Fatalf("quoter calls %d, want 1", next.callCount())
+	}
+}
+
+func TestColonInTenantOrPartnerSkipsTheCache(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
+	store := cache.NewMemory(clock.Now)
+	next := &countingQuoter{quote: liveQuote()}
+	cached := cachedQuoter(t, store, next, clock, 300*time.Second, 50*time.Millisecond)
+
+	if _, err := cached.Quote(context.Background(), platform.Partner{Name: "partner-slow"}, partnerReq("corretora:a")); err != nil {
+		t.Fatalf("colon tenant: %v", err)
+	}
+	if _, err := cached.Quote(context.Background(), platform.Partner{Name: "partner:slow"}, partnerReq("corretora-a")); err != nil {
+		t.Fatalf("colon partner: %v", err)
+	}
+	if store.Len() != 0 {
+		t.Fatalf("colon in tenant or partner wrote %d cache entries", store.Len())
+	}
+	if next.callCount() != 2 {
+		t.Fatalf("quoter calls %d, want 2 (cache skipped)", next.callCount())
+	}
+}
+
+func TestHugeValidForSecondsIsCappedByTheCeiling(t *testing.T) {
+	if got := cacheTTL(300*time.Second, 1<<62); got != 300*time.Second {
+		t.Fatalf("TTL %s, want ceiling 300s for a huge valid_for_seconds", got)
+	}
+	if got := cacheTTL(300*time.Second, 120); got != 120*time.Second {
+		t.Fatalf("TTL %s, want 120s", got)
 	}
 }
 

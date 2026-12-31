@@ -70,6 +70,21 @@ func TestQuoteCacheKeyNormalizesPlateAndCoverage(t *testing.T) {
 	}
 }
 
+func TestCacheKeyAllowedRejectsColonInTenantOrPartner(t *testing.T) {
+	if !CacheKeyAllowed("corretora-a", "partner-slow") {
+		t.Fatal("plain tenant and partner must be allowed")
+	}
+	if CacheKeyAllowed("corretora:a", "partner-slow") {
+		t.Fatal("tenant containing ':' must be rejected")
+	}
+	if CacheKeyAllowed("corretora-a", "partner:slow") {
+		t.Fatal("partner containing ':' must be rejected")
+	}
+	if CacheKeyAllowed("", "partner-slow") {
+		t.Fatal("empty tenant must be rejected")
+	}
+}
+
 func TestCacheIdentityReadsTheExportedPartnerRequest(t *testing.T) {
 	req := PartnerRequest{Broker: "corretora-a", Request: validRequest()}
 	tenant, risk, ok := CacheIdentity(req)

@@ -212,3 +212,87 @@ func TestServiceCacheHitIsServedWhenTheBreakerIsOpen(t *testing.T) {
 		t.Fatalf("open breaker called the client on a cache miss")
 	}
 }
+
+type selectiveQuoter struct {
+	mu     sync.Mutex
+	calls  []string
+	failOn string
+}
+
+func (s *selectiveQuoter) Quote(_ context.Context, p platform.Partner, _ any) (partner.Quote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, p.Name)
+	if p.Name == s.failOn {
+		return partner.Quote{}, &partner.Error{Partner: p.Name, Status: 503, Reason: "partner replied 503"}
+	}
+	return partner.Quote{
+		Partner:         p.Name,
+		QuoteID:         p.Name + "-quote",
+		PremiumCents:    100,
+		Currency:        "BRL",
+		ValidForSeconds: 300,
+	}, nil
+}
+
+func (s *selectiveQuoter) callsFor(name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, call := range s.calls {
+		if call == name {
+			n++
+		}
+	}
+	return n
+}
+
+func TestServiceCachesSuccessfulPartnerWhenAnotherFailsWithoutFallback(t *testing.T) {
+	partners := cacheTestPartners[:2]
+	clock := time.Unix(1_700_000_000, 0).UTC()
+	store := cache.NewMemory(func() time.Time { return clock })
+	inner := &selectiveQuoter{failOn: "partner-flaky"}
+
+	cachedService := quotation.NewService(partners, inner, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
+		cached, err := resilience.NewCachedQuoter(q, store, 300*time.Second, 50*time.Millisecond)
+		if err != nil {
+			t.Fatalf("NewCachedQuoter: %v", err)
+		}
+		return cached
+	}))
+
+	_, cachedErr := cachedService.Quote(context.Background(), "corretora-a", cacheTestRequest())
+	if cachedErr == nil {
+		t.Fatal("one partner down must keep the base all-or-nothing error")
+	}
+
+	plain := &selectiveQuoter{failOn: "partner-flaky"}
+	_, plainErr := quotation.NewService(partners, plain).Quote(context.Background(), "corretora-a", cacheTestRequest())
+	if plainErr == nil {
+		t.Fatal("uncached service must also fail")
+	}
+	if cachedErr.Error() != plainErr.Error() {
+		t.Fatalf("cached error %q, want the same base error %q", cachedErr, plainErr)
+	}
+
+	risk := cacheTestRequest()
+	keyA := quotation.QuoteCacheKey("corretora-a", "partner-slow", risk)
+	keyB := quotation.QuoteCacheKey("corretora-a", "partner-flaky", risk)
+	if _, err := store.Get(context.Background(), keyA); err != nil {
+		t.Fatalf("partner A quote was not cached: %v", err)
+	}
+	if _, err := store.Get(context.Background(), keyB); !errors.Is(err, cache.ErrMiss) {
+		t.Fatalf("partner B failure was cached: %v", err)
+	}
+
+	_, againErr := cachedService.Quote(context.Background(), "corretora-a", cacheTestRequest())
+	if againErr == nil {
+		t.Fatal("repeated request must still fail while partner B is down")
+	}
+	if inner.callsFor("partner-slow") != 1 {
+		t.Fatalf("partner A calls %d, want 1 after a cache hit", inner.callsFor("partner-slow"))
+	}
+	if inner.callsFor("partner-flaky") != 2 {
+		t.Fatalf("partner B calls %d, want 2", inner.callsFor("partner-flaky"))
+	}
+}

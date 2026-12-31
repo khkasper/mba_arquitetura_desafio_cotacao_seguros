@@ -31,9 +31,20 @@ func CacheIdentity(request any) (tenant string, risk Request, ok bool) {
 	}
 }
 
+// CacheKeyAllowed reports whether tenant and partner can appear in a cache key.
+// A colon would make quote:v1:{tenant}:{partner}:... ambiguous, so the cache
+// fails closed and skips both read and write.
+func CacheKeyAllowed(tenant, partnerName string) bool {
+	if tenant == "" || partnerName == "" {
+		return false
+	}
+	return !strings.Contains(tenant, ":") && !strings.Contains(partnerName, ":")
+}
+
 // QuoteCacheKey builds quote:v1:{tenant}:{partner}:{sha256(normalized_risk)}.
 // The tenant is used exactly as received. Risk fields are normalized the same
-// way as Request.Normalize so equivalent plates share a key.
+// way as Request.Normalize so equivalent plates share a key. Callers must
+// check CacheKeyAllowed first.
 func QuoteCacheKey(tenant, partnerName string, risk Request) string {
 	sum := sha256.Sum256(canonicalRiskJSON(normalizeRisk(risk)))
 	return "quote:v1:" + tenant + ":" + partnerName + ":" + hex.EncodeToString(sum[:])

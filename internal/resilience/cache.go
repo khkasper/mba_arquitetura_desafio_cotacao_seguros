@@ -13,10 +13,9 @@ import (
 )
 
 const (
-	maxCacheTTLCeiling    = 300 * time.Second
-	defaultCacheOpTimeout = 50 * time.Millisecond
-	cacheSource           = "cache"
-	queriedAtLayout       = time.RFC3339
+	maxCacheTTLCeiling = 300 * time.Second
+	cacheSource        = "cache"
+	queriedAtLayout    = time.RFC3339
 )
 
 // cacheEntry is the payload stored for one successful partner quote.
@@ -32,7 +31,6 @@ type CachedQuoter struct {
 	next       quotation.Quoter
 	store      cache.Store
 	ttlCeiling time.Duration
-	timeout    time.Duration
 	now        func() time.Time
 }
 
@@ -47,8 +45,9 @@ func ValidateCacheTTLCeiling(ceiling time.Duration) error {
 	return nil
 }
 
-// NewCachedQuoter builds the cache decorator. timeout bounds each store
-// operation; a non-positive timeout uses the SAD default of 50ms.
+// NewCachedQuoter builds the cache decorator. timeout is accepted so the
+// constructor matches the boot wiring; the Redis adapter owns the per-operation
+// deadline, so the decorator does not wrap the store context again.
 func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling, timeout time.Duration) (quotation.Quoter, error) {
 	if next == nil {
 		return nil, fmt.Errorf("cache next quoter is required")
@@ -59,14 +58,10 @@ func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling, timeo
 	if err := ValidateCacheTTLCeiling(ttlCeiling); err != nil {
 		return nil, err
 	}
-	if timeout <= 0 {
-		timeout = defaultCacheOpTimeout
-	}
 	return &CachedQuoter{
 		next:       next,
 		store:      store,
 		ttlCeiling: ttlCeiling,
-		timeout:    timeout,
 		now:        time.Now,
 	}, nil
 }
@@ -85,12 +80,12 @@ func (c *CachedQuoter) Quote(ctx context.Context, p platform.Partner, request an
 
 func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, request any) (partner.Quote, bool) {
 	tenant, risk, ok := quotation.CacheIdentity(request)
-	if !ok || tenant == "" {
+	if !ok || !quotation.CacheKeyAllowed(tenant, p.Name) {
 		return partner.Quote{}, false
 	}
 
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
-	raw, err := c.cacheGet(ctx, key)
+	raw, err := c.store.Get(ctx, key)
 	if err != nil {
 		return partner.Quote{}, false
 	}
@@ -113,7 +108,7 @@ func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, requ
 
 func (c *CachedQuoter) storeQuote(ctx context.Context, p platform.Partner, request any, quote partner.Quote) {
 	tenant, risk, ok := quotation.CacheIdentity(request)
-	if !ok || tenant == "" {
+	if !ok || !quotation.CacheKeyAllowed(tenant, p.Name) {
 		return
 	}
 	ttl := cacheTTL(c.ttlCeiling, quote.ValidForSeconds)
@@ -134,28 +129,16 @@ func (c *CachedQuoter) storeQuote(ctx context.Context, p platform.Partner, reque
 		return
 	}
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
-	_ = c.cacheSet(ctx, key, raw, ttl)
+	_ = c.store.Set(ctx, key, raw, ttl)
 }
 
 func cacheTTL(ceiling time.Duration, validForSeconds int64) time.Duration {
 	if validForSeconds <= 0 {
 		return 0
 	}
-	partnerTTL := time.Duration(validForSeconds) * time.Second
-	if partnerTTL < ceiling {
-		return partnerTTL
+	ceilingSeconds := int64(ceiling / time.Second)
+	if ceilingSeconds <= 0 || validForSeconds > ceilingSeconds {
+		return ceiling
 	}
-	return ceiling
-}
-
-func (c *CachedQuoter) cacheGet(ctx context.Context, key string) ([]byte, error) {
-	opCtx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	return c.store.Get(opCtx, key)
-}
-
-func (c *CachedQuoter) cacheSet(ctx context.Context, key string, value []byte, ttl time.Duration) error {
-	opCtx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	return c.store.Set(opCtx, key, value, ttl)
+	return time.Duration(validForSeconds) * time.Second
 }
