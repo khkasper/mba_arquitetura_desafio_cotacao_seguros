@@ -22,8 +22,7 @@ type Service struct {
 }
 
 // NewService builds the aggregator. The two-argument call keeps the base
-// serial, all-or-nothing behavior. Extra options are reserved for later
-// resilience flags; WithCache lives on the resilience decorator (docs/sad.md §4.1).
+// serial, all-or-nothing behavior. WithCache is off unless passed.
 func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Service {
 	s := &Service{partners: partners, quoter: quoter}
 	for _, opt := range opts {
@@ -32,6 +31,17 @@ func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Ser
 		}
 	}
 	return s
+}
+
+// WithCache wraps the service quoter with a cache decorator. The wrap function
+// is injected so quotation does not import resilience (DEC-029).
+func WithCache(wrap func(Quoter) Quoter) Option {
+	return func(s *Service) {
+		if wrap == nil {
+			return
+		}
+		s.quoter = wrap(s.quoter)
+	}
 }
 
 func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Response, error) {

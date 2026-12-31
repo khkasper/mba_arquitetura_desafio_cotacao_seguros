@@ -25,10 +25,15 @@ type cacheEntry struct {
 	QueriedAt string        `json:"queried_at"`
 }
 
-type cacheConfig struct {
+// CachedQuoter wraps a quotation.Quoter with a per-partner cache. A hit is
+// returned without calling next, so the decorator can sit in front of the
+// circuit breaker.
+type CachedQuoter struct {
+	next       quotation.Quoter
 	store      cache.Store
 	ttlCeiling time.Duration
 	timeout    time.Duration
+	now        func() time.Time
 }
 
 // ValidateCacheTTLCeiling applies the SAD ceiling rules: duration > 0 and ≤ 300s.
@@ -42,35 +47,50 @@ func ValidateCacheTTLCeiling(ceiling time.Duration) error {
 	return nil
 }
 
-// WithCache enables the per-partner quote cache on this group. The cache is
-// consulted before the circuit breaker. timeout bounds each store operation;
-// a non-positive timeout uses the SAD default of 50ms.
-func (g *Group) WithCache(store cache.Store, ttlCeiling, timeout time.Duration) error {
+// NewCachedQuoter builds the cache decorator. timeout bounds each store
+// operation; a non-positive timeout uses the SAD default of 50ms.
+func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling, timeout time.Duration) (quotation.Quoter, error) {
+	if next == nil {
+		return nil, fmt.Errorf("cache next quoter is required")
+	}
 	if store == nil {
-		return fmt.Errorf("cache store is required")
+		return nil, fmt.Errorf("cache store is required")
 	}
 	if err := ValidateCacheTTLCeiling(ttlCeiling); err != nil {
-		return err
+		return nil, err
 	}
 	if timeout <= 0 {
 		timeout = defaultCacheOpTimeout
 	}
-	g.cache = &cacheConfig{store: store, ttlCeiling: ttlCeiling, timeout: timeout}
-	return nil
+	return &CachedQuoter{
+		next:       next,
+		store:      store,
+		ttlCeiling: ttlCeiling,
+		timeout:    timeout,
+		now:        time.Now,
+	}, nil
 }
 
-func (g *Group) cachedQuote(ctx context.Context, p platform.Partner, request any) (partner.Quote, bool) {
-	cfg := g.cache
-	if cfg == nil {
-		return partner.Quote{}, false
+func (c *CachedQuoter) Quote(ctx context.Context, p platform.Partner, request any) (partner.Quote, error) {
+	if cached, hit := c.cachedQuote(ctx, p, request); hit {
+		return cached, nil
 	}
+
+	quote, err := c.next.Quote(ctx, p, request)
+	if err == nil {
+		c.storeQuote(ctx, p, request, quote)
+	}
+	return quote, err
+}
+
+func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, request any) (partner.Quote, bool) {
 	tenant, risk, ok := quotation.CacheIdentity(request)
 	if !ok || tenant == "" {
 		return partner.Quote{}, false
 	}
 
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
-	raw, err := g.cacheGet(ctx, cfg, key)
+	raw, err := c.cacheGet(ctx, key)
 	if err != nil {
 		return partner.Quote{}, false
 	}
@@ -91,25 +111,20 @@ func (g *Group) cachedQuote(ctx context.Context, p platform.Partner, request any
 	return quote, true
 }
 
-func (g *Group) storeQuote(ctx context.Context, p platform.Partner, request any, quote partner.Quote) {
-	cfg := g.cache
-	if cfg == nil {
-		return
-	}
+func (c *CachedQuoter) storeQuote(ctx context.Context, p platform.Partner, request any, quote partner.Quote) {
 	tenant, risk, ok := quotation.CacheIdentity(request)
 	if !ok || tenant == "" {
 		return
 	}
-	ttl := cacheTTL(cfg.ttlCeiling, quote.ValidForSeconds)
+	ttl := cacheTTL(c.ttlCeiling, quote.ValidForSeconds)
 	if ttl <= 0 {
 		return
 	}
 
 	entry := cacheEntry{
 		Quote:     quote,
-		QueriedAt: g.now().UTC().Format(queriedAtLayout),
+		QueriedAt: c.now().UTC().Format(queriedAtLayout),
 	}
-	// Live quotes must not persist origin fields; those are set only when serving a hit.
 	entry.Quote.Source = ""
 	entry.Quote.OriginalQuoteID = ""
 	entry.Quote.QueriedAt = ""
@@ -119,7 +134,7 @@ func (g *Group) storeQuote(ctx context.Context, p platform.Partner, request any,
 		return
 	}
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
-	_ = g.cacheSet(ctx, cfg, key, raw, ttl)
+	_ = c.cacheSet(ctx, key, raw, ttl)
 }
 
 func cacheTTL(ceiling time.Duration, validForSeconds int64) time.Duration {
@@ -133,21 +148,14 @@ func cacheTTL(ceiling time.Duration, validForSeconds int64) time.Duration {
 	return ceiling
 }
 
-func (g *Group) cacheGet(ctx context.Context, cfg *cacheConfig, key string) ([]byte, error) {
-	opCtx, cancel := context.WithTimeout(ctx, cfg.timeout)
+func (c *CachedQuoter) cacheGet(ctx context.Context, key string) ([]byte, error) {
+	opCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	return cfg.store.Get(opCtx, key)
+	return c.store.Get(opCtx, key)
 }
 
-func (g *Group) cacheSet(ctx context.Context, cfg *cacheConfig, key string, value []byte, ttl time.Duration) error {
-	opCtx, cancel := context.WithTimeout(ctx, cfg.timeout)
+func (c *CachedQuoter) cacheSet(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	opCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	return cfg.store.Set(opCtx, key, value, ttl)
-}
-
-func (g *Group) now() time.Time {
-	if g.cfg.Now != nil {
-		return g.cfg.Now()
-	}
-	return time.Now()
+	return c.store.Set(opCtx, key, value, ttl)
 }
