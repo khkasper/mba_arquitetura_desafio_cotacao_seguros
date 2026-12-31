@@ -14,6 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/cache"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/quotation"
@@ -46,8 +47,8 @@ func main() {
 		log.Fatalf("telemetry: %v", err)
 	}
 
-	// Redis is created here for a later cache PR. Do not ping at boot: the API
-	// must start and serve POST /quotes even when Redis is stopped.
+	// Do not ping Redis at boot: the API must start and serve POST /quotes
+	// even when Redis is stopped. Cache misses fail open to the partners.
 	redisClient := redis.NewClient(&redis.Options{
 		Addr:                  cfg.RedisAddr,
 		MaxRetries:            -1,
@@ -67,6 +68,10 @@ func main() {
 		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
 		formatBootSeconds(cfg.CacheTTLCeiling), cfg.RedisTimeout, cfg.RedisAddr)
 
+	if err := resilience.ValidateCacheTTLCeiling(cfg.CacheTTLCeiling); err != nil {
+		log.Fatalf("quotation-api: cache: %v", err)
+	}
+
 	partnerClient := partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))
 	breakers := resilience.NewGroup(cfg.Partners, partnerClient, resilience.Config{
 		FailureThreshold:         cfg.BreakerFailureThreshold,
@@ -74,9 +79,16 @@ func main() {
 		HalfOpenMaxProbes:        cfg.BreakerHalfOpenProbes,
 		HalfOpenSuccessThreshold: 1,
 	})
+	store := cache.NewRedis(redisClient, cfg.RedisTimeout)
 
 	api := quotation.NewAPI(
-		quotation.NewService(cfg.Partners, breakers),
+		quotation.NewService(cfg.Partners, breakers, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
+			cached, err := resilience.NewCachedQuoter(q, store, cfg.CacheTTLCeiling)
+			if err != nil {
+				log.Fatalf("quotation-api: cache: %v", err)
+			}
+			return cached
+		})),
 		cfg.Tenants,
 	)
 

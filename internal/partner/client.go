@@ -19,6 +19,11 @@ type Quote struct {
 	Currency        string `json:"currency"`
 	CoverageCents   int64  `json:"coverage_cents"`
 	ValidForSeconds int64  `json:"valid_for_seconds"`
+	// Optional cache-traceability fields (docs/sad.md §4.4, §4.5). omitempty
+	// keeps a live quote's JSON identical to the base response.
+	Source          string `json:"source,omitempty"`
+	OriginalQuoteID string `json:"original_quote_id,omitempty"`
+	QueriedAt       string `json:"queried_at,omitempty"`
 }
 
 type Client struct {
