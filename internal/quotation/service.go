@@ -13,18 +13,30 @@ type Quoter interface {
 	Quote(ctx context.Context, p platform.Partner, request any) (partner.Quote, error)
 }
 
+// Option configures a Service. Options are off unless passed to NewService.
+type Option func(*Service)
+
 type Service struct {
 	partners []platform.Partner
 	quoter   Quoter
 }
 
-func NewService(partners []platform.Partner, quoter Quoter) *Service {
-	return &Service{partners: partners, quoter: quoter}
+// NewService builds the aggregator. The two-argument call keeps the base
+// serial, all-or-nothing behavior. Extra options are reserved for later
+// resilience flags; WithCache lives on the resilience decorator (docs/sad.md §4.1).
+func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Service {
+	s := &Service{partners: partners, quoter: quoter}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
 }
 
 func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Response, error) {
 	start := time.Now()
-	forPartner := partnerRequest{Broker: tenant, Request: request}
+	forPartner := PartnerRequest{Broker: tenant, Request: request}
 
 	quotes := make([]partner.Quote, 0, len(s.partners))
 	for _, p := range s.partners {

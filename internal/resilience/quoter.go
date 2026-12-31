@@ -21,6 +21,7 @@ type Group struct {
 	cfg      Config
 	next     quotation.Quoter
 	breakers map[string]*Breaker
+	cache    *cacheConfig
 }
 
 func NewGroup(partners []platform.Partner, next quotation.Quoter, cfg Config) *Group {
@@ -49,6 +50,10 @@ func (g *Group) breakerFor(name string) *Breaker {
 }
 
 func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (quote partner.Quote, err error) {
+	if cached, hit := g.cachedQuote(ctx, p, request); hit {
+		return cached, nil
+	}
+
 	breaker := g.breakerFor(p.Name)
 
 	adm := breaker.admit()
@@ -72,7 +77,11 @@ func (g *Group) Quote(ctx context.Context, p platform.Partner, request any) (quo
 		release(classifyOutcome(ctx, err))
 	}()
 
-	return g.next.Quote(ctx, p, request)
+	quote, err = g.next.Quote(ctx, p, request)
+	if err == nil {
+		g.storeQuote(ctx, p, request, quote)
+	}
+	return quote, err
 }
 
 func classifyOutcome(ctx context.Context, err error) outcomeKind {

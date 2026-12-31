@@ -56,11 +56,6 @@ func (r *Request) Normalize() error {
 	return nil
 }
 
-type partnerRequest struct {
-	Broker string `json:"broker"`
-	Request
-}
-
 type Response struct {
 	TenantID  string          `json:"tenant_id"`
 	Quotes    []partner.Quote `json:"quotes"`
