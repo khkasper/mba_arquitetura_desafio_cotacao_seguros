@@ -139,6 +139,9 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis addr missing port", "REDIS_ADDR", "localhost"},
 		{"redis addr missing host", "REDIS_ADDR", ":6379"},
 		{"redis addr not host:port", "REDIS_ADDR", "not-a-host-port"},
+		{"redis addr non-numeric port", "REDIS_ADDR", "localhost:abc"},
+		{"redis addr port zero", "REDIS_ADDR", "redis:0"},
+		{"redis addr port out of range", "REDIS_ADDR", "redis:70000"},
 	}
 
 	for _, tc := range cases {

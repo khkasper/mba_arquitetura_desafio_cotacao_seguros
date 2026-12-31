@@ -47,9 +47,9 @@ func main() {
 		}
 	}()
 
-	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%s redis_timeout=%s redis_addr=%s",
+	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%ds redis_timeout=%s redis_addr=%s",
 		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
-		cfg.CacheTTLCeiling, cfg.RedisTimeout, cfg.RedisAddr)
+		int(cfg.CacheTTLCeiling/time.Second), cfg.RedisTimeout, cfg.RedisAddr)
 
 	api := quotation.NewAPI(
 		quotation.NewService(cfg.Partners, partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))),

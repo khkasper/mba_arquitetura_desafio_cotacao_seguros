@@ -32,8 +32,13 @@ const defaultTimeout = 2500 * time.Millisecond
 type ClientOption func(*Client)
 
 // WithTimeout sets http.Client.Timeout. A Client built with no option uses defaultTimeout.
+// A value less than or equal to zero is ignored and the 2.5s default is kept, so the
+// timeout cannot be silently disabled.
 func WithTimeout(d time.Duration) ClientOption {
 	return func(c *Client) {
+		if d <= 0 {
+			return
+		}
 		c.http.Timeout = d
 	}
 }

@@ -128,6 +128,10 @@ func parseRedisAddr(env func(string) string) (string, error) {
 	if err != nil || host == "" || port == "" {
 		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", raw)
 	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("REDIS_ADDR: %q is not a host:port", raw)
+	}
 	return raw, nil
 }
 

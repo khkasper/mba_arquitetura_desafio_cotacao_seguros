@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -25,6 +26,15 @@ func TestNewClientWithTimeoutSetsTheHTTPClientTimeout(t *testing.T) {
 	}
 }
 
+func TestNewClientWithTimeoutIgnoresNonPositiveValues(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		client := NewClient(WithTimeout(d))
+		if client.http.Timeout != defaultTimeout {
+			t.Fatalf("WithTimeout(%s): Timeout %s, want default %s", d, client.http.Timeout, defaultTimeout)
+		}
+	}
+}
+
 func TestQuoteTransportTimeoutIsANetTimeout(t *testing.T) {
 	p, closeServer := testPartner(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(200 * time.Millisecond)
@@ -35,6 +45,11 @@ func TestQuoteTransportTimeoutIsANetTimeout(t *testing.T) {
 
 	_, err := NewClient(WithTimeout(50*time.Millisecond)).Quote(context.Background(), p, map[string]string{})
 	assertPartnerTimeout(t, err, p.Name)
+
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		t.Fatalf("transport timeout %v is not a *url.Error", err)
+	}
 }
 
 func TestQuoteBodyReadTimeoutIsANetTimeout(t *testing.T) {
@@ -59,6 +74,11 @@ func TestQuoteBodyReadTimeoutIsANetTimeout(t *testing.T) {
 	want := fmt.Sprintf("partner %s: unreadable response: %s", p.Name, failure.Err)
 	if failure.Error() != want {
 		t.Fatalf("Error() %q, want %q", failure.Error(), want)
+	}
+
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		t.Fatalf("body-read timeout %v unexpectedly unwraps to *url.Error", err)
 	}
 }
 
