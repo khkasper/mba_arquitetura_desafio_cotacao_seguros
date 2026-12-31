@@ -17,6 +17,7 @@ import (
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/quotation"
+	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/resilience"
 )
 
 func loadStartupConfig(env func(string) string) (platform.Config, error) {
@@ -66,8 +67,16 @@ func main() {
 		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
 		formatBootSeconds(cfg.CacheTTLCeiling), cfg.RedisTimeout, cfg.RedisAddr)
 
+	partnerClient := partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))
+	breakers := resilience.NewGroup(cfg.Partners, partnerClient, resilience.Config{
+		FailureThreshold:         cfg.BreakerFailureThreshold,
+		OpenTimeout:              cfg.BreakerOpenDuration,
+		HalfOpenMaxProbes:        cfg.BreakerHalfOpenProbes,
+		HalfOpenSuccessThreshold: 1,
+	})
+
 	api := quotation.NewAPI(
-		quotation.NewService(cfg.Partners, partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))),
+		quotation.NewService(cfg.Partners, breakers),
 		cfg.Tenants,
 	)
 

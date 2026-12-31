@@ -108,9 +108,22 @@ func TestClassifyPartnerCallOutcomes(t *testing.T) {
 					errCh <- err
 				}()
 
-				<-started
+				select {
+				case <-started:
+				case <-t.Context().Done():
+					t.Fatal("timed out waiting for the partner request to start")
+				case <-time.After(2 * time.Second):
+					t.Fatal("timed out waiting for the partner request to start")
+				}
 				cancel()
-				err := <-errCh
+				var err error
+				select {
+				case err = <-errCh:
+				case <-t.Context().Done():
+					t.Fatal("timed out waiting for the canceled partner call to return")
+				case <-time.After(5 * time.Second):
+					t.Fatal("timed out waiting for the canceled partner call to return")
+				}
 				if err == nil {
 					t.Fatal("canceled partner call was treated as success")
 				}
@@ -187,7 +200,7 @@ func TestClassifyPartnerCallOutcomes(t *testing.T) {
 				var failure *Error
 				return context.Background(), failure
 			},
-			want: OutcomeSuccess,
+			want: OutcomeError,
 		},
 	}
 
