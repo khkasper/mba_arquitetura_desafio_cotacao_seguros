@@ -118,6 +118,7 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"partner timeout non-numeric", "PARTNER_TIMEOUT", "fast"},
 		{"partner timeout zero", "PARTNER_TIMEOUT", "0s"},
 		{"partner timeout negative", "PARTNER_TIMEOUT", "-1s"},
+		{"partner timeout above max", "PARTNER_TIMEOUT", "5.1s"},
 		{"breaker threshold non-numeric", "BREAKER_FAILURE_THRESHOLD", "three"},
 		{"breaker threshold zero", "BREAKER_FAILURE_THRESHOLD", "0"},
 		{"breaker threshold negative", "BREAKER_FAILURE_THRESHOLD", "-1"},
@@ -134,6 +135,7 @@ func TestInvalidResilienceConfigFails(t *testing.T) {
 		{"redis timeout non-numeric", "REDIS_TIMEOUT", "slow"},
 		{"redis timeout zero", "REDIS_TIMEOUT", "0s"},
 		{"redis timeout negative", "REDIS_TIMEOUT", "-50ms"},
+		{"redis timeout above max", "REDIS_TIMEOUT", "501ms"},
 		{"redis addr missing port", "REDIS_ADDR", "localhost"},
 		{"redis addr missing host", "REDIS_ADDR", ":6379"},
 		{"redis addr not host:port", "REDIS_ADDR", "not-a-host-port"},
@@ -163,5 +165,21 @@ func TestCacheTTLCeilingAtTheSADMaximumIsAccepted(t *testing.T) {
 	}
 	if cfg.CacheTTLCeiling != 300*time.Second {
 		t.Errorf("CacheTTLCeiling %s, want 300s", cfg.CacheTTLCeiling)
+	}
+}
+
+func TestPartnerTimeoutAndRedisTimeoutAtTheSADMaximaAreAccepted(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{
+		"PARTNER_TIMEOUT": "5s",
+		"REDIS_TIMEOUT":   "500ms",
+	}))
+	if err != nil {
+		t.Fatalf("LoadConfig at SAD maxima: %v", err)
+	}
+	if cfg.PartnerTimeout != 5*time.Second {
+		t.Errorf("PartnerTimeout %s, want 5s", cfg.PartnerTimeout)
+	}
+	if cfg.RedisTimeout != 500*time.Millisecond {
+		t.Errorf("RedisTimeout %s, want 500ms", cfg.RedisTimeout)
 	}
 }

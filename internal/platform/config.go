@@ -53,7 +53,9 @@ const (
 	defaultCacheTTLCeiling         = "300s"
 	defaultRedisTimeout            = "50ms"
 	defaultRedisAddr               = "localhost:6379"
+	maxPartnerTimeout              = 5 * time.Second
 	maxCacheTTLCeiling             = 300 * time.Second
+	maxRedisTimeout                = 500 * time.Millisecond
 )
 
 func LoadConfig(env func(string) string) (Config, error) {
@@ -69,7 +71,7 @@ func LoadConfig(env func(string) string) (Config, error) {
 	if cfg.Telemetry, err = parseTelemetry(env); err != nil {
 		return Config{}, err
 	}
-	if cfg.PartnerTimeout, err = parsePositiveDuration(env, "PARTNER_TIMEOUT", defaultPartnerTimeout, 0); err != nil {
+	if cfg.PartnerTimeout, err = parsePositiveDuration(env, "PARTNER_TIMEOUT", defaultPartnerTimeout, maxPartnerTimeout); err != nil {
 		return Config{}, err
 	}
 	if cfg.BreakerFailureThreshold, err = parsePositiveInt(env, "BREAKER_FAILURE_THRESHOLD", defaultBreakerFailureThreshold); err != nil {
@@ -84,7 +86,7 @@ func LoadConfig(env func(string) string) (Config, error) {
 	if cfg.CacheTTLCeiling, err = parsePositiveDuration(env, "CACHE_TTL_CEILING", defaultCacheTTLCeiling, maxCacheTTLCeiling); err != nil {
 		return Config{}, err
 	}
-	if cfg.RedisTimeout, err = parsePositiveDuration(env, "REDIS_TIMEOUT", defaultRedisTimeout, 0); err != nil {
+	if cfg.RedisTimeout, err = parsePositiveDuration(env, "REDIS_TIMEOUT", defaultRedisTimeout, maxRedisTimeout); err != nil {
 		return Config{}, err
 	}
 	if cfg.RedisAddr, err = parseRedisAddr(env); err != nil {
