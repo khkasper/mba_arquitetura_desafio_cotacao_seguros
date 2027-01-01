@@ -17,7 +17,7 @@ The baseline called three partner insurers in sequence, with no timeout, breaker
 - Baseline: [docs/evidencias/baseline/](docs/evidencias/baseline/)
 - Operations: [docs/operations.md](docs/operations.md)
 
-The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is complementary evidence in [docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md). Three runs on the target workstation at `0c0fd7c` recorded load p95 205/199/200 ms, p99 213/216/219 ms, throughput 815.8/794.7/773.6 req/s, and 200/200 HTTP 200 (`docs/evidencias/stage3-parallel-report.md:33-37`). Cold baseline p95 was 1.69/1.68/1.68 s versus 2.05 s in stage 2, about 18% lower (`docs/evidencias/stage3-parallel-report.md:39`, `docs/evidencias/stage3-parallel-report.md:47`). Under the standard load, throughput stays within run-to-run variation of stage 2, and load p95 and p99 were 1 to 7 ms above stage 2 in all three runs; three runs are not enough to claim a gain or a loss under load (`docs/evidencias/stage3-parallel-report.md:57`).
+The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is complementary evidence in [docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md). Three runs on the target workstation at `0c0fd7c` recorded load-phase p95 205/199/200 ms, load-phase p99 213/216/219 ms, load-phase throughput 815.8/794.7/773.6 req/s, and load-phase HTTP 200 200/200 (`docs/evidencias/stage3-parallel-report.md:33-37`). Whole-run outcomes, over all 210 requests of each run (10 baseline + 200 load), were 192 complete / 18 partial / 0 refused, the same whole-run counts as stage 2 R1 (`docs/evidencias/stage3-parallel-report.md:35-37`, `docs/evidencias/after-r1/prom-instant-quotation_responses_total.json:20`, `docs/evidencias/before-after-report.md:69-72`). The 185 complete and 15 partial in the table below are the stage 2 load phase only. Baseline-phase p95, from 10 requests of which 5 are cold and equal to the maximum, was 1.69/1.68/1.68 s versus 2.05 s in stage 2, about 18% lower (`docs/evidencias/stage3-parallel-report.md:39`, `docs/evidencias/stage3-parallel-report.md:47`, `cmd/loadgen/report.go:86-94`). Under the standard load, load-phase throughput stays within run-to-run variation of stage 2, and load-phase p95 and p99 were 1 to 7 ms above stage 2 in all three runs; three runs are not enough to claim a gain or a loss under load (`docs/evidencias/stage3-parallel-report.md:57`).
 
 ## Measured before and after
 
@@ -48,11 +48,13 @@ make load        # Makefile:35-37, only when the stack is already up
 
 `WithParallel` is implemented and off by default (`internal/quotation/service.go:84-88`, `docs/sad.md:637`). `LoadConfig` reads `PARALLEL_AGGREGATION` and treats an empty or unset value as false (`internal/platform/config.go:99`). The boot passes `WithParallel` only when that value is true (`cmd/quotation-api/wiring.go:39-48`, `cmd/quotation-api/main.go:82`). Compose defaults it to false (`docker-compose.yml:50`).
 
-Without parallelization, the official stage 2 path:
+Without parallelization, the official stage 2 path assumes `PARALLEL_AGGREGATION` is not exported as true. Set it false, or run `unset PARALLEL_AGGREGATION`, then:
 
 ```bash
-make down && make reproduce
+make down && PARALLEL_AGGREGATION=false make reproduce
 ```
+
+Confirm `parallel_aggregation=false` on the startup line (`cmd/quotation-api/main.go:67-69`).
 
 Use this command to run with parallelization. The stage 3 measurement used the same load with `PARALLEL_AGGREGATION` exported (`docs/evidencias/stage3-parallel-report.md:17-24`). `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
 
