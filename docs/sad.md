@@ -363,7 +363,7 @@ Trace attributes (**design decision**):
   - `quotation.outcome` = `complete` | `partial` | `refused`. The attribute is omitted when the client cancels, when the parent deadline expires, and when a partner fails with fallback off: `Service.Quote` calls `annotateRootSpan` with an empty outcome, and the span setter writes `quotation.outcome` only when the outcome is non-empty (`internal/quotation/service.go:91-93`, `internal/quotation/telemetry.go:75-77`; `internal/quotation/root_span_test.go:69-93`).
 - "Served entirely from cache" means root `cache.result=all_hit` and no CLIENT span whose `server.address` is a partner host. A partly short-circuited request is `partial`, never `all_hit`.
 - Internal span `resilience.quote` (child: the partner HTTP client span): `partner`, `circuit_breaker.state` (`closed|open|half_open`; on the admission that ends the open period, the value is `half_open`), `circuit_breaker.short_circuited` (boolean), `cache.result=hit|miss|skipped`, `partner.outcome` (`success|error|timeout|rejected|canceled`, absent on a cache hit).
-- `tenant_id` is allowed.
+- `tenant_id` is a root quotation span attribute the code sets. It is omitted when the tenant is empty (`internal/quotation/telemetry.go:78-79`).
 
 **Design decision — cache hit accounting.** A cache hit does not call the partner. `partner_requests_total` is not incremented. The hit is counted in `cache_requests_total{result="hit"}`. On `resilience.quote`, `cache.result=hit` and `partner.outcome` is absent.
 
