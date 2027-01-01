@@ -102,6 +102,8 @@ close to the axis on the 0-12 s scale of the baseline chart. Chart command:
 
 ## RNF-04: p95 of responses served entirely from the cache
 
+There is no "before" value for RNF-04: the baseline (stage 1, base commit) had no cache, so no response could be served entirely from the cache. RNF-04 is measured only in the "after" stage.
+
 Computed from the R1 Jaeger export with
 `jq -f docs/evidencias/scripts/rnf04-jaeger.jq --argjson loadgen_p95_ms 198 docs/evidencias/after-r1/jaeger-traces.json`
 ([after-r1/rnf04-jaeger.json](after-r1/rnf04-jaeger.json), command in

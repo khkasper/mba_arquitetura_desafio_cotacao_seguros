@@ -98,9 +98,12 @@ time="2027-01-01T08:56:27-03:00" level=warning msg="buildx Docker CLI plugin not
  Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
  Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
  Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
-Sending build context to Docker daemon  79.48kB
-Sending build context to Docker daemon  79.48kB
-Sending build context to Docker daemon  79.48kB
+Sending build context to Docker daemon  79.48kB
+
+Sending build context to Docker daemon  79.48kB
+
+Sending build context to Docker daemon  79.48kB
+
 Step 1/13 : ARG GO_VERSION=1.25
 Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
 Step 1/13 : ARG GO_VERSION=1.25
@@ -223,7 +226,8 @@ Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest
  Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
  Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
  Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
-Sending build context to Docker daemon  79.48kB
+Sending build context to Docker daemon  79.48kB
+
 Step 1/13 : ARG GO_VERSION=1.25
 Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
  ---> 1ae0735f00da
@@ -331,9 +335,12 @@ time="2027-01-01T08:57:17-03:00" level=warning msg="buildx Docker CLI plugin not
  Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
  Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
  Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
-Sending build context to Docker daemon  79.48kB
-Sending build context to Docker daemon  79.48kB
-Sending build context to Docker daemon  79.48kB
+Sending build context to Docker daemon  79.48kB
+
+Sending build context to Docker daemon  79.48kB
+
+Sending build context to Docker daemon  79.48kB
+
 Step 1/13 : ARG GO_VERSION=1.25
 Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
 Step 1/13 : ARG GO_VERSION=1.25
@@ -453,7 +460,8 @@ Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest
  Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
  Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
  Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
-Sending build context to Docker daemon  79.48kB
+Sending build context to Docker daemon  79.48kB
+
 Step 1/13 : ARG GO_VERSION=1.25
 Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
  ---> 1ae0735f00da
@@ -509,7 +517,8 @@ Successfully tagged mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest
 time="2027-01-01T08:57:18-03:00" level=warning msg="buildx Docker CLI plugin not found: falling back to the classic builder. BuildKit-only build features (multi-arch, secrets, ssh, additional contexts, ...) will not be available"
  Image mba_arquitetura_desafio_cotacao_seguros-loadgen Building 
  Image mba_arquitetura_desafio_cotacao_seguros-loadgen Building 
-Sending build context to Docker daemon  79.48kB
+Sending build context to Docker daemon  79.48kB
+
 Step 1/13 : ARG GO_VERSION=1.25
 Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
  ---> 1ae0735f00da
@@ -596,7 +605,7 @@ PASS: quotation-api uses the expected default configuration
 Effective configuration (after-r1):
 quotation-api: partner_timeout=2.5s breaker_failure_threshold=3 breaker_open_duration=10s breaker_half_open_probes=3 cache_ttl_ceiling=300s redis_timeout=50ms redis_addr=redis:6379
 == after-r1: quotation-api logs
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/quotation-api.log -> docs/evidencias/after-r1/quotation-api.log
+scrubbed: <tmpdir>/quotation-api.log -> docs/evidencias/after-r1/quotation-api.log
 OK: no sensitive data found by the check patterns
 breaker_transition records: 1
 Open durations from breaker_transition logs:
@@ -605,25 +614,25 @@ partner-flaky: closed->open at 2027-01-01T11:57:44.986760018Z; still recorded as
 == after-r1: Jaeger
 Jaeger root spans POST /quotes: 210 (attempt 1)
 == after-r1: PII scrub of Prometheus and Jaeger exports
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-breaker-state-changes.json -> docs/evidencias/after-r1/prom-breaker-state-changes.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-breaker-state.json -> docs/evidencias/after-r1/prom-breaker-state.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-breaker-transitions-increase.json -> docs/evidencias/after-r1/prom-breaker-transitions-increase.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-breaker-transitions.json -> docs/evidencias/after-r1/prom-breaker-transitions.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-cache-hit-rate.json -> docs/evidencias/after-r1/prom-cache-hit-rate.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-cache-hit-ratio-cumulative.json -> docs/evidencias/after-r1/prom-cache-hit-ratio-cumulative.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-cache-requests.json -> docs/evidencias/after-r1/prom-cache-requests.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-cache_errors_total.json -> docs/evidencias/after-r1/prom-instant-cache_errors_total.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-cache_requests_total.json -> docs/evidencias/after-r1/prom-instant-cache_requests_total.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-circuit_breaker_state.json -> docs/evidencias/after-r1/prom-instant-circuit_breaker_state.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-circuit_breaker_transitions_total.json -> docs/evidencias/after-r1/prom-instant-circuit_breaker_transitions_total.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-partner_requests_total.json -> docs/evidencias/after-r1/prom-instant-partner_requests_total.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-instant-quotation_responses_total.json -> docs/evidencias/after-r1/prom-instant-quotation_responses_total.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-p50-post-quotes.json -> docs/evidencias/after-r1/prom-p50-post-quotes.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-p95-post-quotes.json -> docs/evidencias/after-r1/prom-p95-post-quotes.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-p99-post-quotes.json -> docs/evidencias/after-r1/prom-p99-post-quotes.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-partner-requests.json -> docs/evidencias/after-r1/prom-partner-requests.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/prom-responses.json -> docs/evidencias/after-r1/prom-responses.json
-scrubbed: /var/folders/4j/7_zkxrxd0xsgbxbrb0flw0xh0000gn/T/tmp.qPR4bJ5aP4/jaeger-traces.json -> docs/evidencias/after-r1/jaeger-traces.json
+scrubbed: <tmpdir>/prom-breaker-state-changes.json -> docs/evidencias/after-r1/prom-breaker-state-changes.json
+scrubbed: <tmpdir>/prom-breaker-state.json -> docs/evidencias/after-r1/prom-breaker-state.json
+scrubbed: <tmpdir>/prom-breaker-transitions-increase.json -> docs/evidencias/after-r1/prom-breaker-transitions-increase.json
+scrubbed: <tmpdir>/prom-breaker-transitions.json -> docs/evidencias/after-r1/prom-breaker-transitions.json
+scrubbed: <tmpdir>/prom-cache-hit-rate.json -> docs/evidencias/after-r1/prom-cache-hit-rate.json
+scrubbed: <tmpdir>/prom-cache-hit-ratio-cumulative.json -> docs/evidencias/after-r1/prom-cache-hit-ratio-cumulative.json
+scrubbed: <tmpdir>/prom-cache-requests.json -> docs/evidencias/after-r1/prom-cache-requests.json
+scrubbed: <tmpdir>/prom-instant-cache_errors_total.json -> docs/evidencias/after-r1/prom-instant-cache_errors_total.json
+scrubbed: <tmpdir>/prom-instant-cache_requests_total.json -> docs/evidencias/after-r1/prom-instant-cache_requests_total.json
+scrubbed: <tmpdir>/prom-instant-circuit_breaker_state.json -> docs/evidencias/after-r1/prom-instant-circuit_breaker_state.json
+scrubbed: <tmpdir>/prom-instant-circuit_breaker_transitions_total.json -> docs/evidencias/after-r1/prom-instant-circuit_breaker_transitions_total.json
+scrubbed: <tmpdir>/prom-instant-partner_requests_total.json -> docs/evidencias/after-r1/prom-instant-partner_requests_total.json
+scrubbed: <tmpdir>/prom-instant-quotation_responses_total.json -> docs/evidencias/after-r1/prom-instant-quotation_responses_total.json
+scrubbed: <tmpdir>/prom-p50-post-quotes.json -> docs/evidencias/after-r1/prom-p50-post-quotes.json
+scrubbed: <tmpdir>/prom-p95-post-quotes.json -> docs/evidencias/after-r1/prom-p95-post-quotes.json
+scrubbed: <tmpdir>/prom-p99-post-quotes.json -> docs/evidencias/after-r1/prom-p99-post-quotes.json
+scrubbed: <tmpdir>/prom-partner-requests.json -> docs/evidencias/after-r1/prom-partner-requests.json
+scrubbed: <tmpdir>/prom-responses.json -> docs/evidencias/after-r1/prom-responses.json
+scrubbed: <tmpdir>/jaeger-traces.json -> docs/evidencias/after-r1/jaeger-traces.json
 OK: no sensitive data found by the check patterns
 == after-r1: trace candidates
 traces with a short-circuited resilience.quote span: 0
