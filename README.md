@@ -54,7 +54,7 @@ Without parallelization, the official stage 2 path:
 make down && make reproduce
 ```
 
-With parallelization, for the pending stage 3 measurement only. `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
+Use this command with parallelization, for the pending stage 3 measurement only. `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
 
 ```bash
 make down && PARALLEL_AGGREGATION=true make reproduce
