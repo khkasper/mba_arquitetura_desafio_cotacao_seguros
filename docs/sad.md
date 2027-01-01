@@ -1,6 +1,6 @@
 # Solution Architecture Document (SAD) — Insurance Quotation Platform
 
-- **Status:** Gate draft (Sections 1–8 complete)
+- **Status:** Gate draft (Sections 1–8 drafted; Section 8 cost figures await the measured hit rate, plan #26)
 - **Date:** 2026-12-31
 - **Target repository:** `khkasper/mba_arquitetura_desafio_cotacao_seguros`
 - **Baseline reference:** Commit `cbc3c1e` (`docs/evidencias/baseline/README.md`, measured 2026-12-31)
@@ -360,7 +360,7 @@ Trace attributes (**design decision**):
   - `cache.hits` (integer 0–3)
   - `cache.skipped=true|false` (**design decision:** root `cache.skipped` is `true` when `WithCache` is not enabled, or when `quotation.CacheKeyAllowed` rejects the tenant or a partner name (`internal/quotation/service.go:79`, `internal/quotation/service.go:131-144`). `CacheKeyAllowed` skips the cache when the tenant is empty, the partner name is empty, or either value contains `:` (`internal/quotation/cachekey.go:37-42`). The cache decorator also skips the lookup when `quotation.CacheIdentity` does not recognize the request type (`internal/resilience/cache.go:110-112`, `internal/quotation/cachekey.go:20-31`); that skip sets per-partner `cache.result=skipped`. `Service.Quote` always passes a `PartnerRequest` (`internal/quotation/service.go:78`), so the HTTP path is a recognized type. In the root skipped cases, root `cache.result=none`.)
   - `circuit_breaker.short_circuited_count` (integer 0–3)
-  - `quotation.outcome` = `complete` | `partial` | `refused`. The attribute is omitted when the client cancels: `Service.Quote` calls `annotateRootSpan` with an empty outcome, and the span setter writes `quotation.outcome` only when the outcome is non-empty (`internal/quotation/service.go:91-93`, `internal/quotation/telemetry.go:75-77`; `internal/quotation/root_span_test.go:69-93`).
+  - `quotation.outcome` = `complete` | `partial` | `refused`. The attribute is omitted when the client cancels, when the parent deadline expires, and when a partner fails with fallback off: `Service.Quote` calls `annotateRootSpan` with an empty outcome, and the span setter writes `quotation.outcome` only when the outcome is non-empty (`internal/quotation/service.go:91-93`, `internal/quotation/telemetry.go:75-77`; `internal/quotation/root_span_test.go:69-93`).
 - "Served entirely from cache" means root `cache.result=all_hit` and no CLIENT span whose `server.address` is a partner host. A partly short-circuited request is `partial`, never `all_hit`.
 - Internal span `resilience.quote` (child: the partner HTTP client span): `partner`, `circuit_breaker.state` (`closed|open|half_open`; on the admission that ends the open period, the value is `half_open`), `circuit_breaker.short_circuited` (boolean), `cache.result=hit|miss|skipped`, `partner.outcome` (`success|error|timeout|rejected|canceled`, absent on a cache hit).
 - `tenant_id` is allowed.
@@ -536,31 +536,30 @@ Refused response, HTTP 503. **Design decision:** the body is exactly the JSON be
 
 ### 4.7 C4 Level 3 — `quotation-api`: Protected Slice
 
+C4 auto-layout routed edges through unrelated nodes. The same Level 3 components and relationships are drawn as a flowchart so each arrow stays on its own path.
+
 ```mermaid
-C4Component
-  title C4 Level 3 — quotation-api: Protected Slice (After)
+flowchart LR
+  subgraph api["quotation-api"]
+    handler["HTTP Handler<br/>Tenant check; 200 / 502 / 503"]
+    service["Quotation Service<br/>WithCache and WithFallback"]
+    cache["Redis Cache<br/>Wraps one breaker Group"]
+    breaker["Circuit Breaker<br/>One breaker per partner"]
+    client["Partner Client<br/>Timeout 2.5 s"]
+    metrics["Telemetry<br/>Business metrics, spans, breaker_transition"]
+  end
+  redis[("redis<br/>Quote cache")]
+  partners["partners<br/>Partner HTTP APIs"]
+  otel["otel-collector<br/>OTLP"]
 
-  Container_Boundary(api, "quotation-api") {
-    Component(metrics, "Telemetry", "wiring.go", "Business metrics, spans, breaker_transition")
-    Component(cache, "Redis Cache", "cache.go", "Wraps one breaker Group")
-    Component(handler, "HTTP Handler", "handler.go", "Tenant check; 200 / 502 / 503")
-    Component(service, "Quotation Service", "service.go", "WithCache and WithFallback")
-    Component(breaker, "Circuit Breaker", "quoter.go", "One breaker per partner")
-    Component(client, "Partner Client", "client.go", "Timeout 2.5 s")
-  }
-
-  System_Ext(otel, "otel-collector", "OTLP")
-  ContainerDb(redis, "redis", "Redis", "Quote cache")
-  System_Ext(partners, "partners", "Partner HTTP APIs")
-
-  Rel(metrics, otel, "OTLP")
-  Rel(cache, redis, "GET/SET")
-  Rel(handler, service, "Quote")
-  Rel(service, cache, "cache on")
-  Rel(service, breaker, "cache off")
-  Rel(cache, breaker, "miss")
-  Rel(breaker, client, "admitted")
-  Rel(client, partners, "POST")
+  handler -->|Quote| service
+  service -->|cache on| cache
+  service -->|cache off| breaker
+  cache -->|GET/SET| redis
+  cache -->|miss| breaker
+  breaker -->|admitted| client
+  client -->|POST| partners
+  metrics -->|OTLP| otel
 ```
 
 ### 4.8 Known Limits (Declared, Not Implemented in PoC)
@@ -614,34 +613,34 @@ The local PoC runs in Docker Compose. `quotation-api` is the Compose service tha
 | Mechanism | Where it lives | Hosted locally | Production target | Status |
 |---|---|---|---|---|
 | Partner timeout | `partner.WithTimeout` sets `http.Client.Timeout` (`internal/partner/client.go:46-53`). `NewClient` defaults to 2.5 s (`internal/partner/client.go:37-38`, `internal/partner/client.go:55-63`). `main.go` passes `cfg.PartnerTimeout` (`cmd/quotation-api/main.go:75`). | Compose service `quotation-api` (`docker-compose.yml:32`) | Azure Brazil South, §5.1 (**proposal**) | Implemented |
-| Circuit breaker | In-house state machine in `internal/resilience/breaker.go`. `Breaker.Config.Now` is injectable (`internal/resilience/breaker.go:26`). One `Group` holds one breaker per partner (`internal/resilience/quoter.go:21-26`, `internal/resilience/quoter.go:73-121`). `main.go` builds the group through `wireResilienceTelemetry` (`cmd/quotation-api/main.go:76`, `cmd/quotation-api/wiring.go:17-25`). | Compose service `quotation-api`; state stays in that process (§4.9) | Same process model on each Azure replica, §5.1 and §7.1 (**proposal**) | Implemented |
+| Circuit breaker | In-house state machine in `internal/resilience/breaker.go`. `resilience.Config.Now` is injectable (`internal/resilience/breaker.go:21-26`). One `Group` holds one breaker per partner (`internal/resilience/quoter.go:21-26`, `internal/resilience/quoter.go:73-121`). `main.go` builds the group through `wireResilienceTelemetry` (`cmd/quotation-api/main.go:76`, `cmd/quotation-api/wiring.go:17-25`). | Compose service `quotation-api`; state stays in that process (§4.9) | Same process model on each Azure replica, §5.1 and §7.1 (**proposal**) | Implemented |
 | Cache and Redis | Key builder `quotation.QuoteCacheKey` (`internal/quotation/cachekey.go:51`) and fail-closed check `quotation.CacheKeyAllowed` (`internal/quotation/cachekey.go:37-42`). Decorator `resilience.NewCachedQuoter` (`internal/resilience/cache.go:56`, `internal/resilience/cache.go:74-101`). Redis adapter `cache.NewRedis` (`internal/cache/redis.go:20-25`). `WithCache` wraps the breaker group (`internal/quotation/service.go:48`, `cmd/quotation-api/main.go:83-88`). The go-redis client is created in `main.go` with `MaxRetries: -1` (`cmd/quotation-api/main.go:52-60`). | Compose services `quotation-api` and `redis` (`docker-compose.yml:32`, `docker-compose.yml:137-139`, `docker-compose.yml:49`) | Managed Redis in Azure Brazil South, §5.1 and §7.1 (**proposal**) | Implemented |
 | Fallback and partial response | `quotation.WithFallback` (`internal/quotation/service.go:60`). `Service.Quote` collects missing partners and sets `Response.Degraded` (`internal/quotation/service.go:76-127`, `internal/quotation/request.go:59-64`). The handler maps no available partner to HTTP 503 (`internal/quotation/handler.go:72-91`). `main.go` enables the option (`cmd/quotation-api/main.go:89`). | Compose service `quotation-api` | Same API contract on Azure, §5.1 (**proposal**) | Implemented |
-| Configuration | `platform.Config` and `LoadConfig` (`internal/platform/config.go:13-25`, `internal/platform/config.go:61-96`). Defaults are the frozen values (`internal/platform/config.go:49-58`). `main.go` loads config and prints the effective values (`cmd/quotation-api/main.go:67-69`). | Compose environment on `quotation-api`, including `REDIS_ADDR: "redis:6379"` (`docker-compose.yml:41-49`) | Same variables on the Azure deployment, §5.1 (**proposal**) | Implemented |
+| Configuration | `platform.Config` and `LoadConfig` (`internal/platform/config.go:13-25`, `internal/platform/config.go:61-96`). Defaults are the frozen values (`internal/platform/config.go:49-58`). `main.go` loads config at `cmd/quotation-api/main.go:37` and prints the effective values (`cmd/quotation-api/main.go:67-69`). | Compose environment on `quotation-api`, including `REDIS_ADDR: "redis:6379"` (`docker-compose.yml:41-49`) | Same variables on the Azure deployment, §5.1 (**proposal**) | Implemented |
 | Base telemetry | OpenTelemetry SDK start, 10 s metric interval, and HTTP handler instrumentation (`internal/platform/telemetry.go:23`, `internal/platform/telemetry.go:27`, `internal/platform/telemetry.go:84`). Partner HTTP transport instrumentation (`internal/partner/client.go:58`, `internal/platform/telemetry.go:94-95`). | Compose services `otel-collector`, `jaeger`, and `prometheus` (`docker-compose.yml:94-123`) | Observability stack in Azure Brazil South, §7.1 (**proposal**) | Implemented |
 | Business telemetry | Frozen names in §4.3: `circuit_breaker_state`, `circuit_breaker_transitions_total`, `partner_requests_total` (`outcome` includes `canceled`), `cache_requests_total`, `cache_errors_total`, `quotation_responses_total`, the `resilience.quote` span, and the `breaker_transition` log. `wireResilienceTelemetry` binds the recorded-state gauge, sets `OnTransition`, and calls `InitSeries` and `InitResponseSeries` (`cmd/quotation-api/wiring.go:12-31`, `internal/resilience/metrics.go:102-190`, `internal/quotation/telemetry.go:42-58`, `internal/resilience/log.go:13-27`). | Compose service `quotation-api`, exported through `otel-collector` (`docker-compose.yml:94-123`) | Same export path on Azure (**proposal**) | Implemented |
 | Parallel aggregation | `WithParallel` (§4.6) | Would run in Compose service `quotation-api` | Same API on Azure (**proposal**) | **Planned.** No `WithParallel` symbol exists in the current code. |
 
 **Breaker library.** The breaker is the in-house implementation in `internal/resilience`. `go.mod` has no circuit-breaker dependency (`go.mod:5-14`). The in-house machine is used because the tests inject the clock and assert the three states directly (§4.3). `sony/gobreaker` was discarded in §4.3.
 
-**Implemented slice and proposal.** Timeout, breaker, cache, fallback, configuration, base OpenTelemetry, and business telemetry are in the current code. `WithParallel`, the Azure hosting resources, and the WORM audit store remain proposals. The before/after load measurement is not in `docs/evidencias/` yet; only the baseline is recorded (`docs/evidencias/baseline/README.md`).
+**Implemented slice and proposal.** Timeout, breaker, cache, fallback, configuration, base OpenTelemetry, and business telemetry are in the current code. `WithParallel`, the Azure hosting resources, and the WORM audit store remain proposals. The after-load evidence is **planned** (plan #26). Only the baseline is recorded (`docs/evidencias/baseline/README.md`).
 
 ### 5.3 Verification, Tests, and Evidence Matrix
 
-Breaker tests advance a fake clock and do not sleep (`internal/resilience/breaker_test.go:16-29`). `make test` runs `go test ./...` (`Makefile:56-57`).
+Breaker tests advance a fake clock and do not sleep (`internal/resilience/breaker_test.go:16-29`). `make test` runs `go test ./...` (`Makefile:55-57`) and is the regression suite: it must keep the base tests green (`README.md:407-408`). `make smoke` runs the deterministic feasibility check `go test ./cmd/partner-mock -run Feasibility` (`Makefile:41-43`, `README.md:556`). The `make test` output is saved in `docs/evidencias/` (`README.md:441`).
 
 | Mechanism | Deterministic tests |
 |---|---|
 | Partner timeout | `internal/partner/client_timeout_test.go`: `TestNewClientDefaultTimeoutIsTwoPointFiveSeconds`, `TestNewClientWithTimeoutSetsTheHTTPClientTimeout`, `TestQuoteTransportTimeoutIsANetTimeout`, `TestQuoteBodyReadTimeoutIsANetTimeout`. `internal/resilience/breaker_test.go`: `TestTimeoutCountsAsBreakerFailure`. |
 | Circuit breaker | `internal/resilience/breaker_test.go`: `TestBreakerOpensAfterThreeConsecutiveFailures`, `TestOpenBreakerDoesNotCallThePartner`, `TestHalfOpenAdmitsAtMostThreeConcurrentProbes`, `TestFirstSuccessfulProbeClosesTheBreaker`, `TestFailedProbeReopensTheBreaker`, `TestCanceledOutcomeIsNotCounted`, `TestStateReportsHalfOpenWithoutMutating`. `internal/resilience/breaker_sad_test.go`: `TestTwoConsecutiveFailuresStayClosedAndTheThirdOpens`, `TestOpenBreakerAdmitsAProbeOnlyAtOpenTimeout`. |
-| Cache and Redis | `internal/resilience/cache_test.go`: `TestCacheHitDoesNotCallTheQuoterAndMarksTheSource`, `TestCacheTTLIsMinOfCeilingAndValidForSeconds`, `TestEmptyBrokerSkipsTheCache`, `TestStoreErrorFallsThroughToTheQuoter`. `internal/quotation/cachekey_test.go`: `TestQuoteCacheKeyMatchesTheSADFormat`, `TestCacheKeyAllowedRejectsColonInTenantOrPartner`. `internal/quotation/cache_isolation_service_test.go`: `TestIsolationSecondBrokerDoesNotReceiveTheFirstBrokersCachedQuote`. `internal/quotation/cache_open_breaker_test.go`: `TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker`, `TestOpenBreakerDoesNotServeExpiredCacheEntry`. `internal/cache/redis_test.go`: `TestRedisGetAndSetAgainstUnreachableAddrFailWithinTimeout`. |
+| Cache and Redis | `internal/resilience/cache_test.go`: `TestCacheHitDoesNotCallTheQuoterAndMarksTheSource`, `TestCacheTTLIsMinOfCeilingAndValidForSeconds`, `TestEmptyBrokerSkipsTheCache`, `TestStoreErrorFallsThroughToTheQuoter`. `internal/resilience/cache_hit_skips_breaker_test.go`: `TestCacheHitNeverReachesTheBreaker`. `internal/resilience/cache_hit_after_open_timeout_test.go`: `TestCacheHitAfterOpenTimeoutDoesNotConsumeHalfOpenProbe`. `internal/quotation/cachekey_test.go`: `TestQuoteCacheKeyMatchesTheSADFormat`, `TestCacheKeyAllowedRejectsColonInTenantOrPartner`. `internal/quotation/cache_isolation_service_test.go`: `TestIsolationSecondBrokerDoesNotReceiveTheFirstBrokersCachedQuote`. `internal/quotation/cache_isolation_key_test.go`: `TestIsolationQuoteCacheKeyDiffersPerBrokerAndKeepsLiteralFormat`. `internal/quotation/cache_isolation_handler_test.go`: `TestIsolationHandlerUsesTenantFromHeaderInTheLiteralKey`. `internal/quotation/cache_open_breaker_test.go`: `TestOpenBreakerServesValidCacheHitWithoutCallingClientOrBreaker`, `TestOpenBreakerDoesNotServeExpiredCacheEntry`. `internal/cache/redis_test.go`: `TestRedisGetAndSetAgainstUnreachableAddrFailWithinTimeout`. |
 | Fallback and partial response | `internal/quotation/service_fallback_test.go`: `TestFallbackOnePartnerFailureReturnsTheOthersSorted`, `TestFallbackAllPartnersFailReturnsUnavailable`, `TestFallbackOffKeepsAllOrNothing`, `TestFallbackCanceledContextIsNotAPartnerFailure`. `internal/quotation/handler_fallback_test.go`: `TestFallbackHandlerOnePartnerDownReturns200WithDegraded`, `TestFallbackHandlerAllPartnersDownReturns503`, `TestFallbackOffHandlerStillReturns502`. `internal/quotation/fallback_breaker_cache_test.go`: `TestFallbackUsesValidCacheHitForAFailingPartner`, `TestFallbackExpiredCacheIsNotServed`. |
 | Configuration | `internal/platform/config_resilience_test.go`: `TestResilienceConfigDefaultsMatchTheSAD`, `TestResilienceConfigEmptyValuesUseDefaults`, `TestInvalidResilienceConfigFails`. `cmd/quotation-api/main_test.go`: `TestInvalidConfigFailsBeforeServing`, `TestFormatBootSecondsKeepsFractionalSeconds`. |
 | Base telemetry | `internal/platform/config_test.go`: `TestTelemetryIsOnByDefault`, `TestTelemetryCanBeTurnedOff`. |
 | Business telemetry | `internal/resilience/telemetry_test.go`: `TestGaugePublishesRecordedStateAndStaysOpenAfterTimeout`, `TestTransitionsCounterAndSlogOnCloseCycleAndFailedProbe`, `TestBreakerTransitionSlogHasNoPersonalData`, `TestCanceledCallIsRecordedAsCanceledNotFailure`, `TestCacheHitMissAndErrorMetrics`, `TestResilienceQuoteSpanMarksShortCircuitAndCacheHit`. `internal/quotation/telemetry_test.go`: `TestDegradedCounterOnPartial200AndRefused503`, `TestCanceledClientKeeps502AndIsNotADegradedOrCompleteResponse`. `internal/quotation/root_span_test.go`: `TestRootCacheSkippedWhenTenantContainsColon`, `TestCanceledRequestOmitsQuotationOutcomeOnRootSpan`. `cmd/quotation-api/wiring_test.go`: `TestWireResilienceTelemetryInitializesBootSeriesAndCountsTransitions`. `internal/resilience/bind_breaker_state_test.go`: `TestBindBreakerStateRegistersOncePerPartner`. |
 | Parallel aggregation | **Planned.** `internal/quotation/service_test.go`: `TestQuoteCallsThePartnersSerially` still requires the serial path. |
 
-Evidence today is the baseline under `docs/evidencias/baseline/` (`docs/evidencias/baseline/README.md`). The after run, with cache and fallback enabled, is not recorded yet.
+Evidence today is the baseline under `docs/evidencias/baseline/` (`docs/evidencias/baseline/README.md`). The after run, with cache and fallback enabled, is **planned** (plan #26).
 
 ---
 
@@ -651,17 +650,31 @@ Business metrics named in §4.3 are implemented and exported by the current code
 
 ### 6.1 Alerts
 
-Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. With no traffic the ratio is absent or NaN and the alert does not fire.
+Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. Each partner-alert volume guard uses the same outcome set as that alert's denominator, so canceled calls do not satisfy the guard. With no traffic the ratio is absent or NaN and the alert does not fire. The expressions below are the deployable PromQL; copy them from the fenced blocks, not from a rendered table.
 
 | Alert | Metric expression | Threshold | Window | Severity | Linked SLO | Action |
 |---|---|---|---|---|---|---|
-| **PartnerBreakerOpen** | `(sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="rejected"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m]))) > 0.5 and sum by (partner) (rate(partner_requests_total{job="quotation-api"}[5m])) > 0.1`. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 5m`. **Design decision:** threshold `0.5` and `for: 5m`. | Rejection ratio `> 0.5`, held for 5 min | 5 min rate, `for: 5m` | warning | Breaker recovery in §4.3: a normal open period is 10 s | Run the runbook in §6.2 |
-| **QuoteAvailabilityBurn** | `(sum(rate(quotation_responses_total{job="quotation-api",outcome="refused"}[5m])) / sum(rate(quotation_responses_total{job="quotation-api"}[5m]))) > 0.05 and sum(rate(quotation_responses_total{job="quotation-api"}[5m])) > 0.1`. The counter is implemented (`internal/quotation/telemetry.go:42-58`). `for: 5m`. **Design decision:** `for: 5m` and the `0.1` volume guard. `partial` is an HTTP 200 degraded response and stays inside the useful responses. Client cancellations are excluded from the availability SLI (§4.2, §4.5) and are not `outcome="refused"`: a canceled request returns before `RecordQuotationResponse` (`internal/quotation/service.go:91-93`; `README.md:400`). | Refused ratio `> 0.05`, held for 5 min | 5 min rate, `for: 5m` | page | RNF-03: at least 95% HTTP 200 under the standard load | Check whether all three partners are failing. If a breaker is open, follow §6.2. If refusals rise and no breaker is open, check partner timeouts and Redis, then escalate to the operations owner. |
-| **PartnerTimeoutRatioHigh** | `(sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="timeout"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success\|error\|timeout"}[5m]))) > 0.05 and sum by (partner) (rate(partner_requests_total{job="quotation-api"}[5m])) > 0.1`. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 10m`. **Design decision:** threshold `0.05` and `for: 10m`. | Timeout ratio `> 0.05`, held for 10 min | 5 min rate, `for: 10m` | warning | Partner calls stay inside the 2.5 s client timeout (§4.2) | Identify the partner from the `partner` label. If the timeout ratio stays above `0.05`, treat it as partner degradation and watch the breaker |
+| **PartnerBreakerOpen** | Rejection ratio of non-canceled partner calls, with the volume guard below. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 5m`. **Design decision:** threshold `0.5` and `for: 5m`. | Rejection ratio `> 0.5`, held for 5 min | 5 min rate, `for: 5m` | warning | Breaker recovery in §4.3: a normal open period is 10 s | Run the runbook in §6.2 |
+| **QuoteAvailabilityBurn** | Refused-response ratio, with the volume guard below. The counter is implemented (`internal/quotation/telemetry.go:42-58`). `for: 5m`. **Design decision:** `for: 5m` and the `0.1` volume guard. `partial` is an HTTP 200 degraded response and stays inside the useful responses. Client cancellations are excluded from the availability SLI (§4.2, §4.5) and are not `outcome="refused"`: a canceled request returns before `RecordQuotationResponse` (`internal/quotation/service.go:91-93`; `README.md:400`). | Refused ratio `> 0.05`, held for 5 min | 5 min rate, `for: 5m` | page | RNF-03: at least 95% HTTP 200 under the standard load | Check whether all three partners are failing. If a breaker is open, follow §6.2. If refusals rise and no breaker is open, check partner timeouts and Redis, then escalate to the operations owner. |
+| **PartnerTimeoutRatioHigh** | Timeout ratio of completed partner calls, with the volume guard below. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 10m`. **Design decision:** threshold `0.05` and `for: 10m`. | Timeout ratio `> 0.05`, held for 10 min | 5 min rate, `for: 10m` | warning | Partner calls stay inside the 2.5 s client timeout (§4.2) | Identify the partner from the `partner` label. If the timeout ratio stays above `0.05`, treat it as partner degradation and watch the breaker |
+
+```promql
+# PartnerBreakerOpen, for: 5m
+(sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="rejected"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m]))) > 0.5
+and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m])) > 0.1
+
+# QuoteAvailabilityBurn, for: 5m
+(sum(rate(quotation_responses_total{job="quotation-api",outcome="refused"}[5m])) / sum(rate(quotation_responses_total{job="quotation-api"}[5m]))) > 0.05
+and sum(rate(quotation_responses_total{job="quotation-api"}[5m])) > 0.1
+
+# PartnerTimeoutRatioHigh, for: 10m
+(sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="timeout"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m]))) > 0.05
+and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m])) > 0.1
+```
 
 **PartnerBreakerOpen behavior.** A normal open period lasts 10 s, then the next admitted call moves the breaker to half-open and a successful probe closes it (§4.3). That short burst of rejections cannot keep the rejection ratio above `0.5` for the 5 min `for` duration, so one normal opening does not fire the alert. During a sustained outage with traffic, each cycle is 10 s fully rejected plus at most 3 failed probes (§4.3). The rejection ratio stays high across those cycles, so the alert stays active for the whole outage. That persistence is what the 30 min escalation in §6.2 uses. The gauge `circuit_breaker_state` is context only: it publishes the recorded state and can stay `open` after the open timeout when a warm cache keeps hits away from the breaker (§4.3; `internal/resilience/metrics.go:102-147`). Cache hits are not counted in `partner_requests_total`. If the cache is warm and no request misses it, a stuck-open breaker produces `0/0` and the ratio alert does not fire. That is intended, because clients are still served from the cache. Detection then relies on the first miss, or on the `breaker_transition` log (`internal/resilience/log.go:13-27`). With no traffic there is nothing to alert on.
 
-**PartnerTimeoutRatioHigh limits.** This alert is per partner. RNF-01 is the end-to-end p95 of `POST /quotes`. With sequential calls, every partner can stay under the timeout ratio while the quote p95 still exceeds 2.5 s. After the breaker opens, short-circuited calls are `outcome="rejected"` and leave the timeout-ratio denominator, so this alert can clear while the partner is still failing; PartnerBreakerOpen is the alert for that case. The partner p95 histogram stays a dashboard panel, not an alert: `http_client_request_duration_seconds` has buckets at 1 s and 2.5 s and none between them, so interpolated p95 is unreliable near the timeout. Normal `partner-slow` latency of 1500 ms ± 200 ms (`docker-compose.yml:158-161`) interpolates to a p95 of 2.425 s (`docs/evidencias/baseline/prometheus-p95-per-partner-server-port.json`). The panel query remains `histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))` (`docs/evidencias/baseline/prometheus-queries.txt:63`).
+**PartnerTimeoutRatioHigh limits.** This alert is per partner. RNF-01 is the end-to-end p95 of `POST /quotes`. With sequential calls, every partner can stay under the timeout ratio while the quote p95 still exceeds 2.5 s. After the breaker opens, short-circuited calls are `outcome="rejected"` and leave the timeout-ratio denominator, so this alert can clear while the partner is still failing; PartnerBreakerOpen is the alert for that case. The partner p95 histogram stays a dashboard panel, not an alert: `http_client_request_duration_seconds` has buckets at 1 s and 2.5 s and none between them, so interpolated p95 is unreliable near the timeout. Normal `partner-slow` latency is 1500 ms plus up to 200 ms of jitter, so 1500–1700 ms (`docker-compose.yml:158-161`, `cmd/partner-mock/behavior.go:46-52`). That range interpolates to a p95 of 2.425 s (`docs/evidencias/baseline/prometheus-p95-per-partner-server-port.json`). The panel query remains `histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))` (`docs/evidencias/baseline/prometheus-queries.txt:63`).
 
 Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-flaky"})`. Both series are implemented (`internal/resilience/metrics.go:81-89`, `internal/resilience/metrics.go:102-147`). `increase()` and `changes()` stay supporting views (§4.3).
 
@@ -687,9 +700,9 @@ Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `
 2. If Redis is down, quoting continues fail-open (§4.4, §7.4). Restore Redis; do not flush it during the incident. Expect a cold-cache burst after Redis returns (L1).
 3. If PartnerTimeoutRatioHigh stays firing after the breaker closes, keep the partner under observation and open an escalation.
 
-**Recovery verification.** Use the latest `breaker_transition` log entry for that partner, or `increase()` of the transitions and rejected counters since the incident started. Do not use the cumulative counter totals, which retain earlier `half_open`→`closed` transitions. Recovery is a latest `half_open`→`closed` entry, rejected outcomes no longer increasing since the incident start, and new traces with a successful client span to that partner.
+**Recovery verification.** Use the latest `breaker_transition` log entry for that partner, or `increase()` of the transitions and rejected counters since the incident started. Do not use the cumulative counter totals, which retain earlier `half_open`→`closed` transitions. Recovery is a latest `half_open`→`closed` entry, rejected outcomes that have stopped increasing, and new traces with a successful client span to that partner.
 
-**Escalation.** **Design decision:** escalate if PartnerBreakerOpen is still firing for the same partner after 30 min. The rejection-ratio alert stays active for the whole sustained outage, so this rule matches an alert that has not cleared. Also escalate if QuoteAvailabilityBurn is firing, or if two partners have PartnerBreakerOpen at once. The escalation goes to the SRE on-call and the architecture owner.
+**Escalation.** **Design decision:** escalate if PartnerBreakerOpen is still firing for the same partner 30 min after that alert starts firing. The rejection-ratio alert stays active for the whole sustained outage, so this rule matches an alert that has not cleared. Also escalate if QuoteAvailabilityBurn is firing, or if two partners have PartnerBreakerOpen at once. The escalation goes to the SRE on-call and the architecture owner.
 
 **Do not.**
 - Do not raise `PARTNER_TIMEOUT` above the frozen 2.5 s to hide the degradation.
@@ -707,12 +720,20 @@ Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `
 - **Rollout.** The Compose service `quotation-api` does not currently pass `CACHE_TTL_CEILING` (`docker-compose.yml:41-49`). Add the variable to that service environment and recreate the container with `docker compose up -d quotation-api`. `docker compose restart` keeps the container's existing environment. Copy the `cache_ttl_ceiling` value from the startup line into the change record (`cmd/quotation-api/main.go:67-69`). Recreating the process resets the in-memory breakers to closed. Existing entries keep the TTL written at their SET. A cache hit does not renew the TTL: the Redis adapter only performs GET and SET (`internal/cache/redis.go:27-52`). New writes use the new ceiling. In production (§7.1), apply the same variable to both `quotation-api` replicas and recreate them.
 - **Rollback.** Restore the previous `CACHE_TTL_CEILING` in Compose, recreate with `docker compose up -d quotation-api`, and confirm the startup line. Entries already written keep their previous TTL until they expire.
 - **Key-prefix invalidation.** A TTL change does not invalidate entries. The prefix `quote:v1:` is hard-coded in `internal/quotation/cachekey.go:53`. A cache-key format change or a pricing-rule input change requires a code change that bumps the prefix from `v1` to `v2`, then a deploy (§4.4, L3). Old `quote:v1` entries expire on their own within at most 300 s at the default ceiling. A rollback to the previous version during that window can read unexpired old entries again. Local cleanup, if needed, is `SCAN` plus `DEL` of keys with the old prefix, and only in the disposable local Compose environment.
-- **How to verify.** The hit-rate chart uses `sum by (partner) (rate(cache_requests_total{result="hit"}[5m])) / sum by (partner) (rate(cache_requests_total[5m]))`. A cumulative hit ratio is supporting only. Compare that rate before and after the change, watch `cache_errors_total`, and compare partner request volume. Both cache series are implemented (`internal/resilience/metrics.go:64-79`). Use production-like traffic, not the synthetic load (A-01). A lower ceiling should not increase partner errors. Redis starts the TTL at write time. The documented freshness gap is the partner timeout plus the Redis timeout, 2.55 s with the defaults (§4.4). On a cached response, compare `queried_at` with the response time: the age must stay within `valid_for_seconds` plus that bound. Lowering the ceiling does not rewrite existing entries. They remain readable until their original TTL expires, up to the previous ceiling. If the reduction is required for privacy, disposal is not immediate.
+- **How to verify.** The hit-rate chart uses `sum by (partner) (rate(cache_requests_total{result="hit"}[5m])) / sum by (partner) (rate(cache_requests_total[5m]))`. A cumulative hit ratio is supporting only. Compare that rate before and after the change, watch `cache_errors_total`, and compare partner request volume. Both cache series are implemented (`internal/resilience/metrics.go:64-79`). Use production-like traffic, not the synthetic load (A-01). A lower ceiling should not increase partner errors. Redis starts the TTL at write time. The documented freshness gap is the partner timeout plus the Redis timeout, 2.55 s with the defaults (§4.4). On a cached response, compare `queried_at` with the response time: the age must stay within `valid_for_seconds` plus that bound. `queried_at` is stored as RFC 3339 without fractional seconds (`internal/resilience/cache.go:20`, `internal/resilience/cache.go:152`), so the measured age can exceed that bound by less than 1 s even when Redis behaves as designed. Lowering the ceiling does not rewrite existing entries. They remain readable until their original TTL expires, up to the previous ceiling. If the reduction is required for privacy, disposal is not immediate.
 - **Business and regulatory note.** An expired quote is never served, including while the breaker is open (§4.4). The cache TTL is the LGPD disposal period. It is separate from the 5-year audit retention (§7.3).
 
 ---
 
 ## 7. Disaster Recovery
+
+This section is a production proposal. The local PoC implements the behaviors that recovery depends on, and those behaviors are cited below. Cloud resources stay proposals.
+
+- **Redis is a cache only.** A successful quote is stored with TTL `min(ceiling, valid_for_seconds)` (`internal/resilience/cache.go:145-147`, `internal/resilience/cache.go:169-178`). A GET failure is a miss, and a SET failure does not change the response (`internal/resilience/cache.go:119`, `internal/resilience/cache.go:164-165`). The local Redis runs with persistence off (`docker-compose.yml:140-142`). There is no quote state to restore after Redis loss or failover. The cache warms from new partner responses.
+- **Cold cache after failover.** Until the cache refills, partner load returns toward the uncached rate. The production hit rate is the requote assumption **A-01**: 30% of quotes from the same broker repeat the same normalized risk within the default 300 s ceiling (§1.4). The ~98% synthetic load hit rate is excluded (§3.2). Warming takes at most that ceiling, because an entry expires at `min(ceiling, valid_for_seconds)`.
+- **Breakers start closed.** Each replica holds one in-memory breaker per partner (§4.9). `NewBreaker` starts in `closed` (`internal/resilience/breaker.go:52-59`). A restarted or failed-over `quotation-api` process therefore starts with closed breakers. The first calls reach the partners until three consecutive failures open that replica's breaker (§4.3).
+- **Configuration comes from the environment.** `main.go` loads `platform.Config` from the process environment (`cmd/quotation-api/main.go:37`, `internal/platform/config.go:61-96`). The frozen variables include `PARTNER_TIMEOUT`, `BREAKER_FAILURE_THRESHOLD`, `BREAKER_OPEN_DURATION`, `BREAKER_HALF_OPEN_PROBES`, `CACHE_TTL_CEILING`, `REDIS_TIMEOUT`, and `REDIS_ADDR` (§4.2). A DR replica must receive the same values. The startup line prints the effective configuration (`cmd/quotation-api/main.go:67-69`).
+- **Consistency with §3 and §6.** RF-03 and §7.3 keep the 5-year WORM audit. RF-06 and §7.5 keep HTTP 200 with a `degraded` block when one partner is unavailable. The default cache ceiling remains 300 s, the partner timeout remains 2.5 s, and the Redis timeout remains 50 ms (§4.2, §6.3). Section 6 already treats a process recreate as resetting in-memory breakers to closed.
 
 ### 7.1 Reference Topology (Proposal)
 
@@ -720,11 +741,12 @@ All cloud resources in this section are **production design proposals**, not pro
 
 - **Active region:** **Azure Brazil South** (São Paulo), with **3 availability zones** — 2 `quotation-api` replicas across separate zones, Managed Redis with primary + replica across separate zones, Standard Load Balancer, 2 NAT Gateways for outbound partner calls, and append-only Blob Storage (ZRS) with locked WORM immutability policy.
 - **DR region (pilot light):** **Azure Brazil Southeast** (Rio de Janeiro), **no availability zones** — pre-provisioned immutable WORM audit copy, replicated configuration/secrets/IaC/container images; compute, Redis, and observability scale up only during disaster failover or DR tests.
-- **Verification reservations (approved with conditions):**
-  - **Region access:** Brazil Southeast requires a Microsoft support ticket allowlist per subscription, validated by Microsoft engineering. This is a process dependency that must be resolved before relying on DR.
-  - **Service availability in DR:** Azure Container Apps and NAT Gateway are not listed in Brazil Southeast. The pilot light therefore uses **VM or AKS** for `quotation-api`, and outbound traffic to partner insurers uses **Azure Firewall**, a **Standard Load Balancer outbound rule**, or a **public IP on the VM** (all GA in the region).
+- **Open external items.** These checks are not done. DR must not be treated as ready until each one is closed.
+  - **Open — Brazil Southeast access:** Brazil Southeast requires a Microsoft support ticket allowlist per subscription, validated by Microsoft engineering. This process dependency is still open.
+  - **Open — partner egress during DR:** Azure Container Apps and NAT Gateway are not listed in Brazil Southeast. The pilot light therefore uses **VM or AKS** for `quotation-api`, and outbound traffic to partner insurers uses **Azure Firewall**, a **Standard Load Balancer outbound rule**, or a **public IP on the VM**. That DR egress path has not been verified against the partner insurers.
+  - **Service availability in DR:** The VM or AKS, firewall, load-balancer outbound, and public-IP options above are the recorded DR hosting choice. They remain a **proposal**.
   - **Cross-region audit replication:** Because Brazil South's default Azure paired region is South Central US (outside Brazil), replication to Brazil Southeast uses **custom-configured Object Replication** (not GRS). Object Replication requires **Blob versioning** on both accounts and **Change Feed** on the source; priority replication covers 99% of objects within **15 minutes**.
-  - **Immutability + replication constraint:** The DR copy can carry its own WORM immutability policy **only if the audit trail is strictly append-only** (new blobs only, no overwrites, no deletion replication). The policy must be configured and **locked** on the destination account, and the combined Object Replication + locked immutability flow must be **tested** before being trusted in production.
+  - **Open — WORM immutability test:** The DR copy can carry its own WORM immutability policy **only if the audit trail is strictly append-only** (new blobs only, no overwrites, no deletion replication). The policy must be configured and **locked** on the destination account. The combined Object Replication + locked immutability flow has not been tested, so this item stays open.
 
 ### 7.2 RTO and RPO by Data Class
 
@@ -752,7 +774,7 @@ All cloud resources in this section are **production design proposals**, not pro
 
 1. **Detection:** Redis health check fails and cache error/miss metrics spike.
 2. **Immediate behavior:** `quotation-api` treats Redis failures as cache misses (fail-open, 50 ms client timeout, **A-05**) and routes requests directly to the per-partner circuit breakers (§4.4).
-3. **Impact:** Cache hit rate drops to 0% (partner cost temporarily returns to R$ 316,800/month run rate); cold-cache burst can saturate `partner-degrading` (**L1**, §4.8), triggering 2.5 s timeouts and degraded HTTP 200 responses.
+3. **Impact:** Cache hit rate drops to 0% (partner cost temporarily returns to R$ 316,800/month run rate); cold-cache burst can saturate `partner-degrading` (**L1**, §4.8), triggering 2.5 s timeouts and degraded HTTP 200 responses. **Which effect comes first:** the extra partner cost starts on the first uncached quote, because every miss is a paid partner call. Pushing `partner-degrading` past 5 concurrent calls comes later, and only if the cold-cache burst is large enough to exceed that concurrency (L1, `docker-compose.yml:191-195`).
 4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically).
 5. **Degraded-mode cost:** With the cache unavailable, partner queries return to the uncached run rate of **R$ 14,400/day** (`README.md:600`). A 15-minute total loss, at a uniform share of that daily volume, costs up to **R$ 150** in partner queries (15/1,440 × R$ 14,400). The monthly run rate while the cache stays down is **R$ 316,800**.
 6. **What degrades and what stops:** Quoting continues. What degrades is latency and partner cost, and a cold-cache burst can produce partial responses when `partner-degrading` saturates. What stops is cache service: Redis GETs and SETs fail until Redis returns. Quote serving itself does not stop.
@@ -774,7 +796,7 @@ All cloud resources in this section are **production design proposals**, not pro
   2. Verify outbound partner connectivity via Azure Firewall / Standard LB outbound rule / public IP and confirm audit writes to the local locked WORM account.
   3. Switch DNS / Traffic Manager failover to Brazil Southeast.
   4. Reconcile any audit gap (up to **RPO ≤ 15 min** from Object Replication lag) once Brazil South recovers.
-- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Over the ≤ 4 h RTO, that cold-cache window costs up to **R$ 2,400**.
+- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Over the ≤ 4 h RTO, that cold-cache window costs up to **R$ 2,400**. The steady hit rate assumed after the cache warms is **A-01** (30% requote within 300 s), not the synthetic load hit rate. Breakers on the new replicas start closed (`internal/resilience/breaker.go:52-59`).
 - **What degrades and what stops:** On a single zone loss, quoting continues on the surviving replica; what stops is traffic to the failed zone, and Redis may degrade for up to 5 minutes during failover. On a full region loss, quoting in Brazil South stops until failover completes (RTO ≤ 4 h). After failover, quoting resumes in Brazil Southeast; what degrades is cost and latency while the new cache is cold.
 - **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**, plus up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
 
@@ -819,7 +841,7 @@ flowchart LR
 ### 7.8 DR Testing Cadence
 
 - **Schedule:** **2 DR tests per year**, **4 hours each** (8 hours/year total — costed explicitly in §8.3 at USD 3.73/year).
-- **Mandatory pre-production validation:** Verify Brazil Southeast subscription allowlist and test append-only Object Replication into a **locked** WORM policy on the destination account before relying on DR in production.
+- **Mandatory pre-production validation, still open:** Verify the Brazil Southeast subscription allowlist, verify partner egress during DR, and test append-only Object Replication into a **locked** WORM policy on the destination account before relying on DR in production.
 
 ---
 
