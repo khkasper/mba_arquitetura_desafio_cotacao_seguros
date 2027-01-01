@@ -380,8 +380,8 @@ PromQL used for the breaker and response panels:
 
 Cache hit rate and partner latency PromQL (our instruments have no unit):
 - Hit rate by partner: `sum by (partner) (rate(cache_requests_total{result="hit"}[5m])) / sum by (partner) (rate(cache_requests_total[5m]))`. A partner with no hits or no requests yields no series (empty, not 0). The panel should treat absence as 0. Do not use a bare `or vector(0)`, which drops labels.
-- Partner p95: `histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket[5m])))`
-- Partner p99: `histogram_quantile(0.99, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket[5m])))`
+- Partner p95: `histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))`
+- Partner p99: `histogram_quantile(0.99, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))`
 
 | Failure case | What the trace records |
 |---|---|
