@@ -23,7 +23,7 @@
   "control": {
     "n_load_traces": 200,
     "p95_loadgen_ms": 198,
-    "p95_span_raiz_ms": 195.095,
+    "root_span_p95_ms": 195.095,
     "difference_ms": 2.905,
     "tolerance_ms": 19.8,
     "result": "control within tolerance"

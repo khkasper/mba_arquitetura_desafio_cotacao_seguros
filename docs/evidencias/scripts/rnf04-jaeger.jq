@@ -136,14 +136,14 @@ else
       },
       control: (
         if $loadgen_p95_ms == null then
-          {n_load_traces: ($load | length), p95_span_raiz_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end)}
+          {n_load_traces: ($load | length), root_span_p95_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end)}
         else
           (if $all_p95 == null then null else (($all_p95 - $loadgen_p95_ms) | if . < 0 then -. else . end) end) as $diff |
           ([10, ($loadgen_p95_ms * 0.10)] | max) as $tol |
           {
             n_load_traces: ($load | length),
             p95_loadgen_ms: $loadgen_p95_ms,
-            p95_span_raiz_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end),
+            root_span_p95_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end),
             difference_ms: ($diff | if . == null then null else (. * 1000 | round) / 1000 end),
             tolerance_ms: (($tol * 1000 | round) / 1000),
             result: (if ($load | length) != 200 then "WARNING: incomplete load phase"

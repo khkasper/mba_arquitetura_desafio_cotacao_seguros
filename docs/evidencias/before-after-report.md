@@ -118,5 +118,5 @@ Computed from the R1 Jaeger export with
 
 ## Notes
 
-- Box rehearsal of R1 on PR #20 head 1a4a211 (Linux, not official): load phase p95 200ms, p99 232ms, success 200 of 200, throughput 727.5 req/s; responses complete 192, partial 18, refused 0. Do not use these numbers in the official report. See [box-rehearsal-39.md](box-rehearsal-39.md).
+- Box rehearsal of R1 on PR #20 head 1a4a211 (Linux, not official): load phase p95 200-219 ms, success 200 of 200 ([box-rehearsal-39.md](box-rehearsal-39.md):45). Do not use these numbers in the official report.
 - Captions state the round of origin: before, R1 or R2.
