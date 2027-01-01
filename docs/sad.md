@@ -1,6 +1,6 @@
 # Solution Architecture Document (SAD) — Insurance Quotation Platform
 
-- **Status:** Gate draft (Sections 1–5, 7, and 8 complete; Section 6 skeleton TODO)
+- **Status:** Gate draft (Sections 1–8 complete)
 - **Date:** 2026-12-31
 - **Target repository:** `khkasper/mba_arquitetura_desafio_cotacao_seguros`
 - **Baseline reference:** Commit `cbc3c1e` (`docs/evidencias/baseline/README.md`, measured 2026-12-31)
