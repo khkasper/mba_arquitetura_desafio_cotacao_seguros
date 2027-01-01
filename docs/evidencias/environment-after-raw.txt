@@ -1,0 +1,40 @@
+# Environment of the 'after' run (captured 2027-01-01 09:10 -03)
+hw.model=MacBookAir10,1
+hw.ncpu=8
+hw.memsize=17179869184
+ProductName=macOS
+ProductVersion=27.3.1
+BuildVersion=26C91
+arch=arm64
+go version go1.25.14 darwin/arm64
+docker client=29.10.2 server=29.5.2
+Docker Compose version v5.8.1
+colima version v0.10.3
+git commit: 00f6c297e92a82c04a4ab507db0a61435650d7e8
+colima vm: cpus=6GiB memory=40GiB disk=docker runtime=
+GNU Make 3.81
+git version 2.54.0 (Apple Git-157)
+commit=c881f644ba41c355e03bbba52bb174464896ebef
+
+# images
+mba_arquitetura_desafio_cotacao_seguros-loadgen:latest 9126aa5b4279 13 minutes ago
+mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest 618f3bcda8ce 13 minutes ago
+mba_arquitetura_desafio_cotacao_seguros-partner-degrading:latest 7a6fb010da3c 34 hours ago
+mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest 7a6fb010da3c 34 hours ago
+mba_arquitetura_desafio_cotacao_seguros-partner-slow:latest 7a6fb010da3c 34 hours ago
+redis:7-alpine 7f7d30b7fdd0 7 weeks ago
+jaegertracing/all-in-one:1.65.0 12fa17a231ab 24 months ago
+prom/prometheus:v3.1.0 6559acbd5d77 24 months ago
+otel/opentelemetry-collector-contrib:0.116.1 d0ebf65280da 2 years ago
+
+# colima list
+PROFILE    STATUS     ARCH       CPUS    MEMORY    DISK     RUNTIME    ADDRESS
+default    Running    aarch64    4       6GiB      40GiB    docker     
+
+# docker context
+colima
+
+# docker info (VM)
+OS=Ubuntu 24.04.4 LTS CPUs=4 Mem=6198624256 arch=aarch64
+# cpu
+Apple M1

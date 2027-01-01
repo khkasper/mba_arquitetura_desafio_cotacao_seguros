@@ -1,0 +1,1 @@
+curl -sf http://localhost:16686/api/traces\?service=quotation-api\&start=1798804586000000\&end=1798804745000000\&limit=1000 -o jaeger-traces.json

@@ -1,0 +1,28 @@
+$ git diff --stat cbc3c1ee7f595d066d44fa2825c019c74da8bc6d HEAD -- '*_test.go'
+ cmd/quotation-api/main_test.go                     |  43 ++
+ cmd/quotation-api/wiring_test.go                   | 156 ++++++
+ internal/cache/memory_test.go                      |  66 +++
+ internal/cache/redis_test.go                       |  77 +++
+ internal/partner/classify_test.go                  | 215 ++++++++
+ internal/partner/client_timeout_test.go            | 126 +++++
+ internal/platform/config_resilience_test.go        | 250 +++++++++
+ internal/quotation/cache_isolation_handler_test.go | 201 +++++++
+ internal/quotation/cache_isolation_helpers_test.go | 393 ++++++++++++++
+ internal/quotation/cache_isolation_key_test.go     | 221 ++++++++
+ internal/quotation/cache_isolation_service_test.go | 225 ++++++++
+ internal/quotation/cache_open_breaker_test.go      | 441 ++++++++++++++++
+ internal/quotation/cachekey_test.go                | 132 +++++
+ internal/quotation/fallback_breaker_cache_test.go  | 259 ++++++++++
+ internal/quotation/handler_fallback_test.go        | 102 ++++
+ internal/quotation/root_span_test.go               |  94 ++++
+ internal/quotation/service_cache_test.go           | 298 +++++++++++
+ internal/quotation/service_fallback_test.go        | 191 +++++++
+ internal/quotation/telemetry_test.go               | 122 +++++
+ internal/resilience/bind_breaker_state_test.go     |  51 ++
+ internal/resilience/breaker_sad_test.go            | 125 +++++
+ internal/resilience/breaker_test.go                | 530 +++++++++++++++++++
+ .../cache_hit_after_open_timeout_test.go           | 137 +++++
+ .../resilience/cache_hit_skips_breaker_test.go     | 122 +++++
+ internal/resilience/cache_test.go                  | 522 +++++++++++++++++++
+ internal/resilience/telemetry_test.go              | 575 +++++++++++++++++++++
+ 26 files changed, 5674 insertions(+)

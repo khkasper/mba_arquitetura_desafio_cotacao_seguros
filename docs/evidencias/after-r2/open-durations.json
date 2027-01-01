@@ -1,0 +1,26 @@
+{
+  "source": "breaker_transition log timestamps",
+  "definition": "open duration = timestamp of open->half_open minus timestamp of the preceding closed->open or half_open->open transition",
+  "note": "circuit_breaker_transitions_total proves each transition at the 10 s export resolution; the gauge is not the duration source.",
+  "timestamp_sources": [
+    "docker compose --timestamps prefix"
+  ],
+  "intervals": [
+    {
+      "partner": "partner-flaky",
+      "from": "closed",
+      "opened_at": "2027-01-01T11:57:44.986760018Z",
+      "half_open_at": "2027-01-01T11:58:40.685048460Z",
+      "open_duration_seconds": 55.698288,
+      "status": "complete"
+    },
+    {
+      "partner": "partner-flaky",
+      "from": "closed",
+      "opened_at": "2027-01-01T11:58:46.766797028Z",
+      "half_open_at": null,
+      "open_duration_seconds": null,
+      "status": "still recorded as open at the end of the log"
+    }
+  ]
+}

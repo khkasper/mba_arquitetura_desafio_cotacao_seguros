@@ -1,0 +1,32 @@
+{
+  "phase": {
+    "method": "11th root span POST /quotes, in microseconds, after checking the 10 sequential baseline requests",
+    "last_baseline_end_us": 1798804664804888,
+    "load_start_us": 1798804664806966,
+    "load_end_us": 1798804665055662,
+    "traces_in_file": 210,
+    "baseline_in_file": 10,
+    "n_load": 200
+  },
+  "rnf04": {
+    "cache_criterion": "root span POST /quotes with cache.result=all_hit, HTTP 200, no outgoing partner HTTP spans and no short-circuits",
+    "n": 160,
+    "partial_hits_excluded": 40,
+    "no_hit_excluded": 0,
+    "inconsistent_all_hit_excluded": 0,
+    "telemetry_warning": "none",
+    "p95_ms": 18.967,
+    "target_ms": 100,
+    "result": "within target",
+    "warning": "no sample warning"
+  },
+  "control": {
+    "n_load_traces": 200,
+    "p95_loadgen_ms": 198,
+    "root_span_p95_ms": 195.095,
+    "difference_ms": 2.905,
+    "tolerance_ms": 19.8,
+    "result": "control within tolerance"
+  },
+  "collection_warning": "none"
+}

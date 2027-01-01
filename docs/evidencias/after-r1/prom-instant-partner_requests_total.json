@@ -1,0 +1,278 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "canceled",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "canceled",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "canceled",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "error",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "error",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "18"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "error",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "rejected",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "rejected",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "rejected",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "success",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "5"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "success",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "29"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "success",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "5"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "timeout",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "timeout",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "partner_requests_total",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "outcome": "timeout",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "value": [
+          1798804681,
+          "0"
+        ]
+      }
+    ]
+  }
+}

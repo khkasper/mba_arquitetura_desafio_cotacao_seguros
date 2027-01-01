@@ -1,0 +1,9 @@
+breaker-state.png
+  PromQL (left):  circuit_breaker_state{partner="partner-flaky"}
+  PromQL (right): sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-flaky"})
+  Window: 2027-01-01 08:57:26 to 08:59:01 America/Sao_Paulo, step 5s. Half-open lasts less than the 10 s export interval, so it shows through the transitions.
+
+cache-hit-rate.png
+  PromQL: sum by (partner) (rate(cache_requests_total{result="hit"}[5m])) / sum by (partner) (rate(cache_requests_total[5m]))
+  Support (cumulative): sum by (partner) (cache_requests_total{result="hit"}) / sum by (partner) (cache_requests_total)
+  Window: 2027-01-01 08:57:46 to 08:59:01 America/Sao_Paulo, step 5s. The value is a property of the standard load, not of production.

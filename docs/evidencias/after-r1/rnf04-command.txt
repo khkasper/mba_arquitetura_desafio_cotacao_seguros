@@ -1,0 +1,5 @@
+# RNF-04: p95 of the load-phase responses served entirely from the cache (root span POST /quotes
+# with cache.result=all_hit, HTTP 200, no outgoing partner HTTP span and no short circuit).
+# Round of origin: R1 (after-r1/jaeger-traces.json, exported with the command in jaeger-command.txt).
+# Nearest-rank p95, same definition as cmd/loadgen/report.go.
+$ jq -f docs/evidencias/scripts/rnf04-jaeger.jq --argjson loadgen_p95_ms 198 docs/evidencias/after-r1/jaeger-traces.json
