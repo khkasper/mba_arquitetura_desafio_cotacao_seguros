@@ -2,14 +2,16 @@ package quotation_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/cache"
+	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/quotation"
-	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/resilience"
 )
 
 // parallelIsolationMode reuses the isolation helpers without editing the
@@ -259,26 +261,136 @@ func TestParallelIsolationHandlerCacheKeyHidesDocumentAndPlate(t *testing.T) {
 	}
 }
 
-func TestParallelIsolationDecoratorStillKeepsTenantCaseInDistinctKeys(t *testing.T) {
+type caseSensitivePremiumQuoter struct {
+	mu       sync.Mutex
+	calls    int
+	premiums map[string]int64
+}
+
+func (q *caseSensitivePremiumQuoter) Quote(_ context.Context, p platform.Partner, request any) (partner.Quote, error) {
+	broker, _, ok := quotation.CacheIdentity(request)
+	if !ok {
+		return partner.Quote{}, fmt.Errorf("partner request is not a quotation.PartnerRequest")
+	}
+	premium, found := q.premiums[broker]
+	if !found {
+		return partner.Quote{}, fmt.Errorf("no premium for broker %q", broker)
+	}
+
+	q.mu.Lock()
+	q.calls++
+	q.mu.Unlock()
+	return partner.Quote{
+		Partner:         p.Name,
+		QuoteID:         p.Name + "-" + broker,
+		PremiumCents:    premium,
+		Currency:        "BRL",
+		ValidForSeconds: 300,
+	}, nil
+}
+
+func (q *caseSensitivePremiumQuoter) callCount() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.calls
+}
+
+func TestParallelIsolationKeepsTenantCaseInDistinctKeys(t *testing.T) {
 	clock := newIsolationClock()
 	store := newCountingStore(cache.NewMemory(func() time.Time { return clock }))
-	quoter := newBrokerPremiumQuoter()
-	cached, err := resilience.NewCachedQuoter(quoter, store, isolationTTL)
-	if err != nil {
-		t.Fatalf("NewCachedQuoter: %v", err)
-	}
-	partner := platform.Partner{Name: "partner-slow", BaseURL: "http://slow"}
+	quoter := &caseSensitivePremiumQuoter{premiums: map[string]int64{
+		"Corretora-A": 111000,
+		"corretora-a": 222000,
+	}}
+	service := quotation.NewService(isolationPartners, quoter, quotation.WithCache(parallelCacheWrap(t, store)), quotation.WithParallel())
 	risk := isolationRisk()
 
-	if _, err := cached.Quote(context.Background(), partner, quotation.PartnerRequest{Broker: "Corretora-A", Request: risk}); err != nil {
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errUpper := make(chan error, 1)
+	errLower := make(chan error, 1)
+	respUpper := make(chan quotation.Response, 1)
+	respLower := make(chan quotation.Response, 1)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		response, err := service.Quote(context.Background(), "Corretora-A", risk)
+		respUpper <- response
+		errUpper <- err
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		response, err := service.Quote(context.Background(), "corretora-a", risk)
+		respLower <- response
+		errLower <- err
+	}()
+	close(start)
+	wg.Wait()
+
+	if err := <-errUpper; err != nil {
 		t.Fatalf("Corretora-A Quote: %v", err)
 	}
-	if _, err := cached.Quote(context.Background(), partner, quotation.PartnerRequest{Broker: "corretora-a", Request: risk}); err != nil {
+	if err := <-errLower; err != nil {
 		t.Fatalf("corretora-a Quote: %v", err)
 	}
+	upper := <-respUpper
+	lower := <-respLower
+	assertTenantCasePremiums(t, upper, "Corretora-A", 111000)
+	assertTenantCasePremiums(t, lower, "corretora-a", 222000)
 
 	keys := store.uniqueWrittenKeys()
-	if len(keys) != 2 {
-		t.Fatalf("wrote %d keys, want 2 distinct tenant-case keys: %v", len(keys), keys)
+	if len(keys) != 2*len(isolationPartners) {
+		t.Fatalf("wrote %d keys, want %d distinct tenant-case keys: %v", len(keys), 2*len(isolationPartners), keys)
+	}
+	seen := map[string]int{}
+	for _, key := range keys {
+		tenant, _, _ := parseIsolationKey(t, key)
+		if tenant != "Corretora-A" && tenant != "corretora-a" {
+			t.Errorf("key %q used tenant %q, want a verbatim case form", key, tenant)
+		}
+		seen[tenant]++
+	}
+	if seen["Corretora-A"] != len(isolationPartners) || seen["corretora-a"] != len(isolationPartners) {
+		t.Fatalf("tenant-case key counts %v, want %d keys per verbatim tenant", seen, len(isolationPartners))
+	}
+
+	hitUpper, err := service.Quote(context.Background(), "Corretora-A", risk)
+	if err != nil {
+		t.Fatalf("Corretora-A cache hit: %v", err)
+	}
+	hitLower, err := service.Quote(context.Background(), "corretora-a", risk)
+	if err != nil {
+		t.Fatalf("corretora-a cache hit: %v", err)
+	}
+	assertTenantCasePremiums(t, hitUpper, "Corretora-A", 111000)
+	assertTenantCasePremiums(t, hitLower, "corretora-a", 222000)
+	for _, quote := range append(hitUpper.Quotes, hitLower.Quotes...) {
+		if quote.Source != "cache" {
+			t.Fatalf("repeat quote was not served from cache: %+v", quote)
+		}
+	}
+	if quoter.callCount() != 2*len(isolationPartners) {
+		t.Fatalf("partner calls %d, want %d after cache hits", quoter.callCount(), 2*len(isolationPartners))
+	}
+}
+
+func assertTenantCasePremiums(t *testing.T, response quotation.Response, tenant string, premium int64) {
+	t.Helper()
+	if response.TenantID != tenant {
+		t.Fatalf("tenant_id %q, want %q", response.TenantID, tenant)
+	}
+	if len(response.Quotes) != len(isolationPartners) {
+		t.Fatalf("%s: %d quotes, want %d", tenant, len(response.Quotes), len(isolationPartners))
+	}
+	for _, quote := range response.Quotes {
+		if quote.PremiumCents != premium {
+			t.Errorf("%s partner %s premium %d, want %d", tenant, quote.Partner, quote.PremiumCents, premium)
+		}
+		if quote.QuoteID != quote.Partner+"-"+tenant {
+			t.Errorf("%s partner %s quote_id %q, want live id for that tenant case", tenant, quote.Partner, quote.QuoteID)
+		}
 	}
 }

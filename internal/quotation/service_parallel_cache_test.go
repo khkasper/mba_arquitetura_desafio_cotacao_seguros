@@ -7,6 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/cache"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
@@ -229,4 +234,250 @@ func TestParallelFallbackUsesValidCacheHitForAFailingPartner(t *testing.T) {
 	if flaky.Source != "cache" {
 		t.Fatalf("failing partner was not served from cache: %+v", flaky)
 	}
+}
+
+func installParallelSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prev)
+		_ = provider.Shutdown(context.Background())
+	})
+	return recorder
+}
+
+type decoratorBarrierClient struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *decoratorBarrierClient) Quote(ctx context.Context, p platform.Partner, _ any) (partner.Quote, error) {
+	select {
+	case c.entered <- struct{}{}:
+	case <-ctx.Done():
+		return partner.Quote{}, ctx.Err()
+	}
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+		return partner.Quote{}, ctx.Err()
+	}
+	premium := map[string]int64{"partner-slow": 180000, "partner-flaky": 90000, "partner-degrading": 120000}
+	return partner.Quote{
+		Partner:         p.Name,
+		QuoteID:         p.Name + "-quote",
+		PremiumCents:    premium[p.Name],
+		Currency:        "BRL",
+		ValidForSeconds: 300,
+	}, nil
+}
+
+func TestParallelPartnerSpansOverlapUnderTheRootSpan(t *testing.T) {
+	recorder := installParallelSpanRecorder(t)
+	client := &decoratorBarrierClient{
+		entered: make(chan struct{}, 3),
+		release: make(chan struct{}),
+	}
+	group := resilience.NewGroup(cacheTestPartners, client, resilience.Config{
+		FailureThreshold:         3,
+		OpenTimeout:              10 * time.Second,
+		HalfOpenMaxProbes:        3,
+		HalfOpenSuccessThreshold: 1,
+	})
+	store := cache.NewMemory(time.Now)
+	service := quotation.NewService(cacheTestPartners, group,
+		quotation.WithCache(parallelCacheWrap(t, store)),
+		quotation.WithFallback(),
+		quotation.WithParallel(),
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx, root := otel.Tracer("test").Start(ctx, "POST /quotes")
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.Quote(ctx, "corretora-a", cacheTestRequest())
+		done <- err
+	}()
+
+	for i := 0; i < 3; i++ {
+		select {
+		case <-client.entered:
+		case <-ctx.Done():
+			t.Fatal("deadline hit before all three partner calls entered the decorator chain")
+		}
+	}
+	close(client.release)
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Quote: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("deadline hit waiting for the parallel quote to finish")
+	}
+	root.End()
+	if ctx.Err() != nil {
+		t.Fatal("the safety-net deadline fired")
+	}
+
+	var partnerSpans []sdktrace.ReadOnlySpan
+	var rootSpan sdktrace.ReadOnlySpan
+	for _, span := range recorder.Ended() {
+		switch span.Name() {
+		case "POST /quotes":
+			rootSpan = span
+		case "resilience.quote":
+			partnerSpans = append(partnerSpans, span)
+		}
+	}
+	if rootSpan == nil {
+		t.Fatal("root span missing")
+	}
+	if len(partnerSpans) != 3 {
+		t.Fatalf("%d resilience.quote spans, want 3", len(partnerSpans))
+	}
+	for _, span := range partnerSpans {
+		if span.Parent().SpanID() != rootSpan.SpanContext().SpanID() {
+			t.Fatalf("partner span parent %s, want root %s", span.Parent().SpanID(), rootSpan.SpanContext().SpanID())
+		}
+	}
+	if !parallelSpansOverlap(partnerSpans[0], partnerSpans[1]) || !parallelSpansOverlap(partnerSpans[0], partnerSpans[2]) || !parallelSpansOverlap(partnerSpans[1], partnerSpans[2]) {
+		t.Fatal("partner spans did not overlap in the trace")
+	}
+}
+
+func parallelSpansOverlap(a, b sdktrace.ReadOnlySpan) bool {
+	return a.StartTime().Before(b.EndTime()) && b.StartTime().Before(a.EndTime())
+}
+
+type hitAndShortCircuitClient struct {
+	mu     sync.Mutex
+	failOn map[string]bool
+}
+
+func (c *hitAndShortCircuitClient) Quote(_ context.Context, p platform.Partner, _ any) (partner.Quote, error) {
+	c.mu.Lock()
+	fail := c.failOn[p.Name]
+	c.mu.Unlock()
+	if fail {
+		return partner.Quote{}, &partner.Error{Partner: p.Name, Status: 503, Reason: "partner replied 503"}
+	}
+	premium := map[string]int64{"partner-slow": 180000, "partner-flaky": 90000, "partner-degrading": 120000}
+	return partner.Quote{
+		Partner:         p.Name,
+		QuoteID:         p.Name + "-quote",
+		PremiumCents:    premium[p.Name],
+		Currency:        "BRL",
+		ValidForSeconds: 300,
+	}, nil
+}
+
+func TestParallelRootSpanAttributesMatchTheSerialRun(t *testing.T) {
+	serial := rootAttrsForHitAndShortCircuit(t, false)
+	parallel := rootAttrsForHitAndShortCircuit(t, true)
+
+	for _, key := range []string{
+		"cache.result",
+		"cache.hits",
+		"cache.skipped",
+		"circuit_breaker.short_circuited_count",
+		"quotation.outcome",
+		"tenant_id",
+	} {
+		gotSerial, okSerial := serial[key]
+		gotParallel, okParallel := parallel[key]
+		if !okSerial || !okParallel {
+			t.Fatalf("attribute %s missing: serial=%v parallel=%v", key, okSerial, okParallel)
+		}
+		if gotSerial.Emit() != gotParallel.Emit() {
+			t.Fatalf("attribute %s serial %s parallel %s", key, gotSerial.Emit(), gotParallel.Emit())
+		}
+	}
+	if serial["cache.result"].AsString() != "partial" {
+		t.Fatalf("cache.result %q, want partial", serial["cache.result"].AsString())
+	}
+	if serial["cache.hits"].AsInt64() != 1 {
+		t.Fatalf("cache.hits %d, want 1", serial["cache.hits"].AsInt64())
+	}
+	if serial["cache.skipped"].AsBool() {
+		t.Fatal("cache.skipped=true, want false")
+	}
+	if serial["circuit_breaker.short_circuited_count"].AsInt64() != 1 {
+		t.Fatalf("short_circuited_count %d, want 1", serial["circuit_breaker.short_circuited_count"].AsInt64())
+	}
+	if serial["quotation.outcome"].AsString() != "partial" {
+		t.Fatalf("quotation.outcome %q, want partial", serial["quotation.outcome"].AsString())
+	}
+	if serial["tenant_id"].AsString() != "corretora-a" {
+		t.Fatalf("tenant_id %q, want corretora-a", serial["tenant_id"].AsString())
+	}
+}
+
+func rootAttrsForHitAndShortCircuit(t *testing.T, parallel bool) map[string]attribute.Value {
+	t.Helper()
+	recorder := installParallelSpanRecorder(t)
+	clock := time.Unix(1_700_000_000, 0).UTC()
+	client := &hitAndShortCircuitClient{}
+	group := resilience.NewGroup(cacheTestPartners, client, resilience.Config{
+		FailureThreshold:         3,
+		OpenTimeout:              10 * time.Second,
+		HalfOpenMaxProbes:        3,
+		HalfOpenSuccessThreshold: 1,
+		Now:                      func() time.Time { return clock },
+	})
+	store := cache.NewMemory(func() time.Time { return clock })
+	opts := []quotation.Option{quotation.WithCache(parallelCacheWrap(t, store)), quotation.WithFallback()}
+	if parallel {
+		opts = append(opts, quotation.WithParallel())
+	}
+
+	seed := quotation.NewService(cacheTestPartners[:1], group, opts...)
+	if _, err := seed.Quote(context.Background(), "corretora-a", cacheTestRequest()); err != nil {
+		t.Fatalf("seed slow cache: %v", err)
+	}
+
+	client.mu.Lock()
+	client.failOn = map[string]bool{"partner-flaky": true}
+	client.mu.Unlock()
+	opener := quotation.NewService(cacheTestPartners, group, opts...)
+	for i := 0; i < 3; i++ {
+		if _, err := opener.Quote(context.Background(), "corretora-b", cacheTestRequest()); err != nil {
+			t.Fatalf("open flaky breaker: %v", err)
+		}
+	}
+	if got := group.Breaker("partner-flaky").State(); got != resilience.StateOpen {
+		t.Fatalf("flaky breaker %s, want open", got)
+	}
+
+	service := quotation.NewService(cacheTestPartners, group, opts...)
+	ctx, root := otel.Tracer("test").Start(context.Background(), "POST /quotes")
+	response, err := service.Quote(ctx, "corretora-a", cacheTestRequest())
+	root.End()
+	if err != nil {
+		t.Fatalf("scenario Quote: %v", err)
+	}
+	if response.Degraded == nil {
+		t.Fatal("scenario response was not degraded")
+	}
+
+	var rootSpan sdktrace.ReadOnlySpan
+	for _, span := range recorder.Ended() {
+		if span.Name() == "POST /quotes" {
+			rootSpan = span
+		}
+	}
+	if rootSpan == nil {
+		t.Fatal("root span missing")
+	}
+	attrs := make(map[string]attribute.Value, len(rootSpan.Attributes()))
+	for _, attr := range rootSpan.Attributes() {
+		attrs[string(attr.Key)] = attr.Value
+	}
+	return attrs
 }

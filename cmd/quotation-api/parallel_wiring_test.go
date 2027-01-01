@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,27 +117,91 @@ func TestBuildQuotationServiceEnablesParallelOnlyWhenConfigured(t *testing.T) {
 		}
 
 		cfg := wiringConfig(false)
-		inner := &wiringSuccessQuoter{}
+		inner := &serialGateQuoter{
+			started: make(chan string),
+			release: make(chan struct{}),
+		}
 		group, err := wireResilienceTelemetry(cfg, inner)
 		if err != nil {
 			t.Fatalf("wireResilienceTelemetry: %v", err)
 		}
 		service := buildQuotationService(cfg, group, cache.NewMemory(time.Now))
-		if _, err := service.Quote(context.Background(), "corretora-a", wiringRequest()); err != nil {
-			t.Fatalf("serial Quote: %v", err)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := service.Quote(ctx, "corretora-a", wiringRequest())
+			done <- err
+		}()
+
+		wantOrder := []string{"partner-slow", "partner-flaky", "partner-degrading"}
+		for i, want := range wantOrder {
+			var got string
+			select {
+			case got = <-inner.started:
+			case <-ctx.Done():
+				t.Fatal("deadline hit waiting for the next serial partner call")
+			}
+			if inner.overlap.Load() {
+				t.Fatal("a second partner call started while the first was still in flight")
+			}
+			if got != want {
+				t.Fatalf("serial call %d was %q, want %q", i, got, want)
+			}
+			select {
+			case inner.release <- struct{}{}:
+			case <-ctx.Done():
+				t.Fatal("deadline hit releasing the in-flight serial partner call")
+			}
 		}
-		if inner.calls != 3 {
-			t.Fatalf("serial wiring called %d partners, want 3", inner.calls)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("serial Quote: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("deadline hit waiting for the serial quote to finish")
+		}
+		if inner.calls.Load() != 3 {
+			t.Fatalf("serial wiring called %d partners, want 3", inner.calls.Load())
+		}
+		if inner.overlap.Load() {
+			t.Fatal("a second partner call started while the first was still in flight")
+		}
+		if ctx.Err() != nil {
+			t.Fatal("the safety-net deadline fired")
 		}
 	})
 }
 
-type wiringSuccessQuoter struct {
-	calls int
+// serialGateQuoter holds each partner call until the test releases it and
+// records whether a second call started while another was still in flight.
+type serialGateQuoter struct {
+	started  chan string
+	release  chan struct{}
+	inFlight atomic.Int32
+	overlap  atomic.Bool
+	calls    atomic.Int32
 }
 
-func (q *wiringSuccessQuoter) Quote(_ context.Context, p platform.Partner, _ any) (partner.Quote, error) {
-	q.calls++
+func (q *serialGateQuoter) Quote(ctx context.Context, p platform.Partner, _ any) (partner.Quote, error) {
+	if q.inFlight.Add(1) > 1 {
+		q.overlap.Store(true)
+	}
+	q.calls.Add(1)
+	defer q.inFlight.Add(-1)
+
+	select {
+	case q.started <- p.Name:
+	case <-ctx.Done():
+		return partner.Quote{}, ctx.Err()
+	}
+	select {
+	case <-q.release:
+	case <-ctx.Done():
+		return partner.Quote{}, ctx.Err()
+	}
 	return partner.Quote{
 		Partner:         p.Name,
 		QuoteID:         p.Name + "-quote",

@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/platform"
@@ -318,104 +316,4 @@ func TestParallelRecordsQuotationResponseOncePerRequest(t *testing.T) {
 	if got := responseCount(t, reader, "partial"); got != 0 {
 		t.Fatalf("partial count %d, want 0", got)
 	}
-}
-
-type spanBarrierQuoter struct {
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (q *spanBarrierQuoter) Quote(ctx context.Context, p platform.Partner, _ any) (partner.Quote, error) {
-	_, span := otel.Tracer("quotation-api").Start(ctx, "resilience.quote")
-	defer span.End()
-
-	select {
-	case q.entered <- struct{}{}:
-	case <-ctx.Done():
-		return partner.Quote{}, ctx.Err()
-	}
-	select {
-	case <-q.release:
-	case <-ctx.Done():
-		return partner.Quote{}, ctx.Err()
-	}
-	return partner.Quote{Partner: p.Name, PremiumCents: defaultPremiums()[p.Name], Currency: "BRL"}, nil
-}
-
-func TestParallelPartnerSpansOverlapUnderTheRootSpan(t *testing.T) {
-	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-	prev := otel.GetTracerProvider()
-	otel.SetTracerProvider(provider)
-	t.Cleanup(func() {
-		otel.SetTracerProvider(prev)
-		_ = provider.Shutdown(context.Background())
-	})
-
-	quoter := &spanBarrierQuoter{
-		entered: make(chan struct{}, 3),
-		release: make(chan struct{}),
-	}
-	service := NewService(threePartners, quoter, WithParallel())
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	ctx, root := otel.Tracer("test").Start(ctx, "POST /quotes")
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := service.Quote(ctx, "corretora-a", validRequest())
-		done <- err
-	}()
-
-	for i := 0; i < 3; i++ {
-		select {
-		case <-quoter.entered:
-		case <-ctx.Done():
-			t.Fatal("deadline hit before all three partner spans were entered")
-		}
-	}
-	close(quoter.release)
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Quote: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("deadline hit waiting for the parallel quote to finish")
-	}
-	root.End()
-	if ctx.Err() != nil {
-		t.Fatal("the safety-net deadline fired")
-	}
-
-	var partnerSpans []sdktrace.ReadOnlySpan
-	var rootSpan sdktrace.ReadOnlySpan
-	for _, span := range recorder.Ended() {
-		switch span.Name() {
-		case "POST /quotes":
-			rootSpan = span
-		case "resilience.quote":
-			partnerSpans = append(partnerSpans, span)
-		}
-	}
-	if rootSpan == nil {
-		t.Fatal("root span missing")
-	}
-	if len(partnerSpans) != 3 {
-		t.Fatalf("%d resilience.quote spans, want 3", len(partnerSpans))
-	}
-	for _, span := range partnerSpans {
-		if span.Parent().SpanID() != rootSpan.SpanContext().SpanID() {
-			t.Fatalf("partner span parent %s, want root %s", span.Parent().SpanID(), rootSpan.SpanContext().SpanID())
-		}
-	}
-	if !spansOverlap(partnerSpans[0], partnerSpans[1]) || !spansOverlap(partnerSpans[0], partnerSpans[2]) || !spansOverlap(partnerSpans[1], partnerSpans[2]) {
-		t.Fatal("partner spans did not overlap in the trace")
-	}
-}
-
-func spansOverlap(a, b sdktrace.ReadOnlySpan) bool {
-	return a.StartTime().Before(b.EndTime()) && b.StartTime().Before(a.EndTime())
 }
