@@ -22,6 +22,7 @@ type Config struct {
 	CacheTTLCeiling         time.Duration
 	RedisTimeout            time.Duration
 	RedisAddr               string
+	ParallelAggregation     bool
 }
 
 type Partner struct {
@@ -92,7 +93,22 @@ func LoadConfig(env func(string) string) (Config, error) {
 	if cfg.RedisAddr, err = parseRedisAddr(env); err != nil {
 		return Config{}, err
 	}
+	if cfg.ParallelAggregation, err = parseBool(env, "PARALLEL_AGGREGATION", false); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+func parseBool(env func(string) string, key string, fallback bool) (bool, error) {
+	raw := env(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s: %q is neither true nor false", key, raw)
+	}
+	return v, nil
 }
 
 func parsePositiveDuration(env func(string) string, key, fallback string, max time.Duration) (time.Duration, error) {

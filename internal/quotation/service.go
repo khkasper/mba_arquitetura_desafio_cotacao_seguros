@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/partner"
@@ -28,10 +29,21 @@ type Service struct {
 	quoter   Quoter
 	fallback bool
 	cache    bool
+	parallel bool
+}
+
+// partnerCall is one partner's collected quote or error. Serial and parallel
+// collection both produce a slice in partner-list order so aggregation stays
+// identical.
+type partnerCall struct {
+	partner platform.Partner
+	quote   partner.Quote
+	err     error
 }
 
 // NewService builds the aggregator. The two-argument call keeps the base
-// serial, all-or-nothing behavior. WithCache and WithFallback are off unless passed.
+// serial, all-or-nothing behavior. WithCache, WithFallback, and WithParallel
+// are off unless passed.
 func NewService(partners []platform.Partner, quoter Quoter, opts ...Option) *Service {
 	s := &Service{partners: partners, quoter: quoter}
 	for _, opt := range opts {
@@ -63,6 +75,15 @@ func WithFallback() Option {
 	}
 }
 
+// WithParallel queries every partner concurrently. It is off by default so the
+// base path stays serial. Each call still uses the same quoter decorator chain
+// and the same aggregation as the serial path.
+func WithParallel() Option {
+	return func(s *Service) {
+		s.parallel = true
+	}
+}
+
 // UnavailableError is returned when fallback is on and no partner produced an
 // offer. The handler maps it to HTTP 503.
 type UnavailableError struct {
@@ -77,28 +98,73 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 	start := time.Now()
 	forPartner := PartnerRequest{Broker: tenant, Request: request}
 	cacheSkipped := s.cacheLookupsSkipped(tenant)
+
+	var results []partnerCall
+	if s.parallel {
+		results = s.quotePartnersParallel(ctx, forPartner)
+	} else {
+		results = s.quotePartnersSerial(ctx, forPartner)
+	}
+	return s.aggregatePartnerCalls(ctx, tenant, start, cacheSkipped, results)
+}
+
+// quotePartnersSerial calls partners in list order and stops at the first
+// failure when fallback is off or the client context is done, matching the
+// original serial path.
+func (s *Service) quotePartnersSerial(ctx context.Context, forPartner PartnerRequest) []partnerCall {
+	results := make([]partnerCall, 0, len(s.partners))
+	for _, p := range s.partners {
+		quote, err := s.quoter.Quote(ctx, p, forPartner)
+		results = append(results, partnerCall{partner: p, quote: quote, err: err})
+		if err != nil && (ctx.Err() != nil || !s.fallback) {
+			break
+		}
+	}
+	return results
+}
+
+// quotePartnersParallel calls every partner in its own goroutine with the
+// request context, so resilience.quote spans are siblings under the root span.
+// It waits for every call: one failure does not cancel the others.
+func (s *Service) quotePartnersParallel(ctx context.Context, forPartner PartnerRequest) []partnerCall {
+	results := make([]partnerCall, len(s.partners))
+	var wg sync.WaitGroup
+	wg.Add(len(s.partners))
+	for i, p := range s.partners {
+		go func() {
+			defer wg.Done()
+			quote, err := s.quoter.Quote(ctx, p, forPartner)
+			results[i] = partnerCall{partner: p, quote: quote, err: err}
+		}()
+	}
+	wg.Wait()
+	return results
+}
+
+// aggregatePartnerCalls applies the shared fallback, sort, telemetry, and
+// root-span rules to partner results collected in partner-list order.
+func (s *Service) aggregatePartnerCalls(ctx context.Context, tenant string, start time.Time, cacheSkipped bool, results []partnerCall) (Response, error) {
 	cacheHits := 0
 	shortCircuits := 0
 
 	quotes := make([]partner.Quote, 0, len(s.partners))
 	missing := make([]MissingPartner, 0)
-	for _, p := range s.partners {
-		quote, err := s.quoter.Quote(ctx, p, forPartner)
-		if err != nil {
-			if errors.Is(err, partner.ErrCircuitOpen) {
+	for _, result := range results {
+		if result.err != nil {
+			if errors.Is(result.err, partner.ErrCircuitOpen) {
 				shortCircuits++
 			}
 			if ctx.Err() != nil || !s.fallback {
 				annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, "", false)
-				return Response{}, err
+				return Response{}, result.err
 			}
-			missing = append(missing, MissingPartner{Partner: p.Name, Reason: missingReason(ctx, err)})
+			missing = append(missing, MissingPartner{Partner: result.partner.Name, Reason: missingReason(ctx, result.err)})
 			continue
 		}
-		if quote.Source == "cache" {
+		if result.quote.Source == "cache" {
 			cacheHits++
 		}
-		quotes = append(quotes, quote)
+		quotes = append(quotes, result.quote)
 	}
 
 	if s.fallback && len(quotes) == 0 {
