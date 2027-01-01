@@ -58,7 +58,7 @@ The log records contain partner, from, to, calls_sent and half_open_probes, and
 no personal data.
 
 Half-open admits up to 3 concurrent probes and closes on the first successful
-probe (`docs/sad.md:231`, `docs/sad.md:277-278`;
+probe (`docs/sad.md:218`, `docs/sad.md:264-265`;
 `internal/resilience/breaker.go:114`, `internal/resilience/breaker.go:156-159`;
 `cmd/quotation-api/wiring.go:20-21`, `HalfOpenSuccessThreshold: 1`). The
 half_open→closed record with `half_open_probes=1` matches this.

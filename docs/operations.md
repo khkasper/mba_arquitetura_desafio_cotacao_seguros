@@ -60,7 +60,7 @@ The official before/after report is stage 1 × stage 2: the baseline against R1,
 
 `make load` runs only when the stack is already up (`Makefile:35-37`). `quotation-api` enables cache and fallback in `cmd/quotation-api/wiring.go:39-48`, called from `cmd/quotation-api/main.go:82`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:63-71`, `internal/quotation/service.go:75-78`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:82-88`).
 
-`WithParallel` is implemented and off by default (`internal/quotation/service.go:84-88`, `docs/sad.md:637`). `LoadConfig` reads `PARALLEL_AGGREGATION` and treats an empty or unset value as false (`internal/platform/config.go:99`). The boot passes `WithParallel` only when that value is true (`cmd/quotation-api/wiring.go:39-48`, `cmd/quotation-api/main.go:82`). Compose defaults it to false (`docker-compose.yml:50`).
+`WithParallel` is implemented and off by default (`internal/quotation/service.go:84-88`, `docs/sad-appendix.md:244`). `LoadConfig` reads `PARALLEL_AGGREGATION` and treats an empty or unset value as false (`internal/platform/config.go:99`). The boot passes `WithParallel` only when that value is true (`cmd/quotation-api/wiring.go:39-48`, `cmd/quotation-api/main.go:82`). Compose defaults it to false (`docker-compose.yml:50`).
 
 For a local process, `PARALLEL_AGGREGATION=true make run`. To return to the serial path:
 
@@ -90,7 +90,7 @@ The cache key is written in full as:
 
 The tenant comes from the `X-Tenant-Id` header, not from the request body. The normalized risk includes `driver.document`, `driver.birth_year`, `vehicle.plate`, `vehicle.model`, `vehicle.year`, `vehicle.value_cents`, and `coverage` (`internal/quotation/request.go:10-26`, `internal/quotation/cachekey.go:51-53`). The default TTL ceiling is 300 s, and that ceiling is the disposal period (`internal/platform/config.go:57`, `internal/platform/config.go:61`). A cached offer is marked with `source: "cache"`, `original_quote_id`, and `queried_at`.
 
-With fallback enabled, one missing partner still returns HTTP 200. The body keeps the offers that arrived and adds a `degraded.missing_partners` list (`internal/quotation/request.go:59-69`, `docs/sad.md:473-493`). If every partner fails, the response is HTTP 503. A partial HTTP 200 counts as a successful response under the degraded contract.
+With fallback enabled, one missing partner still returns HTTP 200. The body keeps the offers that arrived and adds a `degraded.missing_partners` list (`internal/quotation/request.go:59-69`, `docs/sad-appendix.md:181-206`). If every partner fails, the response is HTTP 503. A partial HTTP 200 counts as a successful response under the degraded contract.
 
 ### Metric details moved from the README
 
@@ -141,5 +141,5 @@ The saved evidence run is [evidencias/make-test.txt](evidencias/make-test.txt).
 - `WithCache` and `WithFallback` are off unless `cmd/quotation-api/main.go` enables them.
 - `WithParallel` is off unless `PARALLEL_AGGREGATION` is true. Stage 3 is complementary bonus evidence ([evidencias/stage3-parallel-report.md](evidencias/stage3-parallel-report.md)); the official report stays stage 1 × stage 2.
 - The breaker lives in the memory of each process.
-- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:707`).
+- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`evidencias/breaker-partner-flaky.md:32`, `docs/sad-appendix.md:418`).
 
