@@ -17,7 +17,7 @@ The baseline called three partner insurers in sequence, with no timeout, breaker
 - Baseline: [docs/evidencias/baseline/](docs/evidencias/baseline/)
 - Operations: [docs/operations.md](docs/operations.md)
 
-The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is a separate measurement and is still pending. There is no stage 3 report in `docs/evidencias/`.
+The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is complementary evidence in [docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md). Three runs on the target workstation at `0c0fd7c` recorded load p95 205/199/200 ms, p99 213/216/219 ms, throughput 815.8/794.7/773.6 req/s, and 200/200 HTTP 200 (`docs/evidencias/stage3-parallel-report.md:33-37`). Cold baseline p95 was 1.69/1.68/1.68 s versus 2.05 s in stage 2, about 18% lower (`docs/evidencias/stage3-parallel-report.md:39`, `docs/evidencias/stage3-parallel-report.md:47`). Under the standard load, throughput stays within run-to-run variation of stage 2, and load p95 and p99 were 1 to 7 ms above stage 2 in all three runs; three runs are not enough to claim a gain or a loss under load (`docs/evidencias/stage3-parallel-report.md:57`).
 
 ## Measured before and after
 
@@ -54,7 +54,7 @@ Without parallelization, the official stage 2 path:
 make down && make reproduce
 ```
 
-Use this command with parallelization, for the pending stage 3 measurement only. `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
+Use this command to run with parallelization. The stage 3 measurement used the same load with `PARALLEL_AGGREGATION` exported (`docs/evidencias/stage3-parallel-report.md:17-24`). `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
 
 ```bash
 make down && PARALLEL_AGGREGATION=true make reproduce
@@ -137,7 +137,7 @@ Root quotation span:
 | `quotation.outcome` | `complete`, `partial`, or `refused`. Omitted when the client cancels, when the parent deadline expires, and when a partner fails with fallback off (`docs/sad.md:363`) | `internal/quotation/telemetry.go:76` |
 | `tenant_id` | Broker tenant. Allowed on the span; omitted when the tenant is empty | `internal/quotation/telemetry.go:79` |
 
-The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
+The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). On the target workstation, after a default run, the same query returned 3 series, one per partner, each with a count above zero: partner-degrading 5, partner-flaky 47, partner-slow 5 (`docs/evidencias/stage3-parallel-report.md:67-69`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
 
 Breaker panels:
 
@@ -176,7 +176,7 @@ The saved evidence run is [docs/evidencias/make-test.txt](docs/evidencias/make-t
 - The DR partner-egress path is not verified.
 - The WORM and Object Replication test is not done.
 - `WithCache` and `WithFallback` are off unless `cmd/quotation-api/main.go` enables them.
-- `WithParallel` is off unless `PARALLEL_AGGREGATION` is true. Stage 3 is not measured yet.
+- `WithParallel` is off unless `PARALLEL_AGGREGATION` is true. Stage 3 is complementary bonus evidence ([docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md)); the official report stays stage 1 × stage 2.
 - The breaker lives in the memory of each process.
 - The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:707`).
 
