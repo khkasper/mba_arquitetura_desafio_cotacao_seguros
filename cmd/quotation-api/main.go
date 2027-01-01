@@ -64,9 +64,9 @@ func main() {
 		}
 	}()
 
-	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%s redis_timeout=%s redis_addr=%s",
+	log.Printf("quotation-api: partner_timeout=%s breaker_failure_threshold=%d breaker_open_duration=%s breaker_half_open_probes=%d cache_ttl_ceiling=%s redis_timeout=%s redis_addr=%s parallel_aggregation=%t",
 		cfg.PartnerTimeout, cfg.BreakerFailureThreshold, cfg.BreakerOpenDuration, cfg.BreakerHalfOpenProbes,
-		formatBootSeconds(cfg.CacheTTLCeiling), cfg.RedisTimeout, cfg.RedisAddr)
+		formatBootSeconds(cfg.CacheTTLCeiling), cfg.RedisTimeout, cfg.RedisAddr, cfg.ParallelAggregation)
 
 	if err := resilience.ValidateCacheTTLCeiling(cfg.CacheTTLCeiling); err != nil {
 		log.Fatalf("quotation-api: cache: %v", err)
@@ -79,16 +79,7 @@ func main() {
 	}
 	store := cache.NewRedis(redisClient, cfg.RedisTimeout)
 
-	api := quotation.NewAPI(
-		quotation.NewService(cfg.Partners, breakers, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
-			cached, err := resilience.NewCachedQuoter(q, store, cfg.CacheTTLCeiling)
-			if err != nil {
-				log.Fatalf("quotation-api: cache: %v", err)
-			}
-			return cached
-		}), quotation.WithFallback()),
-		cfg.Tenants,
-	)
+	api := quotation.NewAPI(buildQuotationService(cfg, breakers, store), cfg.Tenants)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,

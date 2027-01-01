@@ -22,6 +22,10 @@ type Config struct {
 	CacheTTLCeiling         time.Duration
 	RedisTimeout            time.Duration
 	RedisAddr               string
+	// ParallelAggregation is PARALLEL_AGGREGATION. Empty or unset keeps the
+	// default false. Accepted values are those of strconv.ParseBool:
+	// 1, t, T, TRUE, true, True, 0, f, F, FALSE, false, False.
+	ParallelAggregation bool
 }
 
 type Partner struct {
@@ -92,7 +96,26 @@ func LoadConfig(env func(string) string) (Config, error) {
 	if cfg.RedisAddr, err = parseRedisAddr(env); err != nil {
 		return Config{}, err
 	}
+	if cfg.ParallelAggregation, err = parseBool(env, "PARALLEL_AGGREGATION", false); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// parseBool reads a strconv.ParseBool value. Empty keeps fallback. Accepted
+// non-empty values are 1, t, T, TRUE, true, True, 0, f, F, FALSE, false, False.
+// OTEL_SDK_DISABLED is the other boolean field and uses a stricter true/false
+// parse; this helper is used only by PARALLEL_AGGREGATION.
+func parseBool(env func(string) string, key string, fallback bool) (bool, error) {
+	raw := env(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s: %q is neither true nor false", key, raw)
+	}
+	return v, nil
 }
 
 func parsePositiveDuration(env func(string) string, key, fallback string, max time.Duration) (time.Duration, error) {
