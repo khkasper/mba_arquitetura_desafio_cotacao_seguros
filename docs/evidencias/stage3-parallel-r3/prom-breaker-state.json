@@ -1,0 +1,43 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "matrix",
+    "result": [
+      {
+        "metric": {
+          "__name__": "circuit_breaker_state",
+          "exported_job": "quotation-api",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0"
+        },
+        "values": [
+          [
+            1798810090,
+            "0"
+          ],
+          [
+            1798810095,
+            "0"
+          ],
+          [
+            1798810100,
+            "2"
+          ],
+          [
+            1798810105,
+            "2"
+          ],
+          [
+            1798810110,
+            "2"
+          ]
+        ]
+      }
+    ]
+  }
+}

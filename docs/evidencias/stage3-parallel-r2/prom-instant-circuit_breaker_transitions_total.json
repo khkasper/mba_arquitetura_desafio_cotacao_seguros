@@ -1,0 +1,236 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "closed",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "closed",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "closed",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "closed"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "closed"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "closed"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "half_open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-degrading",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "half_open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-flaky",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "half_open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "circuit_breaker_transitions_total",
+          "exported_job": "quotation-api",
+          "from": "open",
+          "instance": "otel-collector:8889",
+          "job": "quotation-api",
+          "partner": "partner-slow",
+          "service_name": "quotation-api",
+          "telemetry_sdk_language": "go",
+          "telemetry_sdk_name": "opentelemetry",
+          "telemetry_sdk_version": "1.44.0",
+          "to": "half_open"
+        },
+        "value": [
+          1798810058,
+          "0"
+        ]
+      }
+    ]
+  }
+}

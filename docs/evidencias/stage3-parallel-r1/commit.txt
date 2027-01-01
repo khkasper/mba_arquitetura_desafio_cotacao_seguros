@@ -1,0 +1,3 @@
+0c0fd7cea7daac4a03f6ea4eb85e411e349ad039
+?? docs/evidencias/stage3-parallel/
+PARALLEL_AGGREGATION=true

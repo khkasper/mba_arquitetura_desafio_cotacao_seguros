@@ -1,0 +1,2 @@
+Open durations from breaker_transition logs:
+partner-flaky: closed->open at 2027-01-01T13:27:21.974415338Z; still recorded as open at the end of the log
