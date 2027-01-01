@@ -61,3 +61,15 @@ In every run the partner-flaky breaker opened once at the start of the load phas
 ## Tests at this commit
 
 `go clean -testcache && make test` on the same workstation at `0c0fd7c`: all eight packages passed. Output: [make-test-parallel.txt](make-test-parallel.txt).
+
+`make smoke` in the same session: passed. Output: [make-smoke-parallel.txt](make-smoke-parallel.txt).
+
+## Workstation confirmation of the per-partner HTTP client series
+
+In the same session, after a default run (`make down && make reproduce` with `PARALLEL_AGGREGATION` unset; the boot log shows `parallel_aggregation=false`), this Prometheus query returned 3 series, one per partner, all with a count above zero (partner-degrading 5, partner-flaky 47, partner-slow 5):
+
+```promql
+sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})
+```
+
+The run used commit `6687b33`, which only adds evidence files on top of `0c0fd7c`, so the code is the same. Files: [workstation-confirmation/](workstation-confirmation/). That default run also reproduced the stage 2 numbers: cold baseline p95 2.04 s, load p95 202 ms, 200/200 successes, 774.8 req/s.

@@ -1,0 +1,4 @@
+commit 6687b336f7b353b6ee36c12912aefae709680c2b
+date 2027-01-01 10:39:37 -03
+command: make down && make reproduce (defaults, PARALLEL_AGGREGATION unset)
+reproduce exit 0
