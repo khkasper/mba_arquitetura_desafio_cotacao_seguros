@@ -650,7 +650,7 @@ Business metrics named in §4.3 are implemented and exported by the current code
 
 ### 6.1 Alerts
 
-Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. Each partner-alert volume guard uses the same outcome set as that alert's denominator, so canceled calls do not satisfy the guard. With no traffic the ratio is absent or NaN and the alert does not fire. The expressions below are the deployable PromQL; copy them from the fenced blocks, not from a rendered table.
+Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. Each partner-alert volume guard uses the same outcome set as that alert's denominator, so canceled calls do not satisfy the guard. With no traffic the ratio is absent or NaN and the alert does not fire. Each expression below is in its own fenced block so it can be copied as one query.
 
 | Alert | Metric expression | Threshold | Window | Severity | Linked SLO | Action |
 |---|---|---|---|---|---|---|
@@ -658,16 +658,23 @@ Exactly three alerts are defined. Each has a metric expression, a numeric thresh
 | **QuoteAvailabilityBurn** | Refused-response ratio, with the volume guard below. The counter is implemented (`internal/quotation/telemetry.go:42-58`). `for: 5m`. **Design decision:** `for: 5m` and the `0.1` volume guard. `partial` is an HTTP 200 degraded response and stays inside the useful responses. Client cancellations are excluded from the availability SLI (§4.2, §4.5) and are not `outcome="refused"`: a canceled request returns before `RecordQuotationResponse` (`internal/quotation/service.go:91-93`; `README.md:400`). | Refused ratio `> 0.05`, held for 5 min | 5 min rate, `for: 5m` | page | RNF-03: at least 95% HTTP 200 under the standard load | Check whether all three partners are failing. If a breaker is open, follow §6.2. If refusals rise and no breaker is open, check partner timeouts and Redis, then escalate to the operations owner. |
 | **PartnerTimeoutRatioHigh** | Timeout ratio of completed partner calls, with the volume guard below. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 10m`. **Design decision:** threshold `0.05` and `for: 10m`. | Timeout ratio `> 0.05`, held for 10 min | 5 min rate, `for: 10m` | warning | Partner calls stay inside the 2.5 s client timeout (§4.2) | Identify the partner from the `partner` label. If the timeout ratio stays above `0.05`, treat it as partner degradation and watch the breaker |
 
+PartnerBreakerOpen, `for: 5m`:
+
 ```promql
-# PartnerBreakerOpen, for: 5m
 (sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="rejected"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m]))) > 0.5
 and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m])) > 0.1
+```
 
-# QuoteAvailabilityBurn, for: 5m
+QuoteAvailabilityBurn, `for: 5m`:
+
+```promql
 (sum(rate(quotation_responses_total{job="quotation-api",outcome="refused"}[5m])) / sum(rate(quotation_responses_total{job="quotation-api"}[5m]))) > 0.05
 and sum(rate(quotation_responses_total{job="quotation-api"}[5m])) > 0.1
+```
 
-# PartnerTimeoutRatioHigh, for: 10m
+PartnerTimeoutRatioHigh, `for: 10m`:
+
+```promql
 (sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="timeout"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m]))) > 0.05
 and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m])) > 0.1
 ```
@@ -730,9 +737,9 @@ Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `
 This section is a production proposal. The local PoC implements the behaviors that recovery depends on, and those behaviors are cited below. Cloud resources stay proposals.
 
 - **Redis is a cache only.** A successful quote is stored with TTL `min(ceiling, valid_for_seconds)` (`internal/resilience/cache.go:145-147`, `internal/resilience/cache.go:169-178`). A GET failure is a miss, and a SET failure does not change the response (`internal/resilience/cache.go:119`, `internal/resilience/cache.go:164-165`). The local Redis runs with persistence off (`docker-compose.yml:140-142`). There is no quote state to restore after Redis loss or failover. The cache warms from new partner responses.
-- **Cold cache after failover.** Until the cache refills, partner load returns toward the uncached rate. The production hit rate is the requote assumption **A-01**: 30% of quotes from the same broker repeat the same normalized risk within the default 300 s ceiling (§1.4). The ~98% synthetic load hit rate is excluded (§3.2). Warming takes at most that ceiling, because an entry expires at `min(ceiling, valid_for_seconds)`.
+- **Cold cache after failover.** Until the cache refills, partner load returns toward the uncached rate. The production hit rate is the requote assumption **A-01**: 30% of quotes from the same broker repeat the same normalized risk within the default 300 s ceiling (§1.4). The ~98% synthetic load hit rate is excluded (§3.2). The cache refills on demand as quotes miss. The hit rate is expected to approach A-01 as the same risks repeat. An entry remains for at most `min(ceiling, valid_for_seconds)` and then has to be fetched again.
 - **Breakers start closed.** Each replica holds one in-memory breaker per partner (§4.9). `NewBreaker` starts in `closed` (`internal/resilience/breaker.go:52-59`). A restarted or failed-over `quotation-api` process therefore starts with closed breakers. The first calls reach the partners until three consecutive failures open that replica's breaker (§4.3).
-- **Configuration comes from the environment.** `main.go` loads `platform.Config` from the process environment (`cmd/quotation-api/main.go:37`, `internal/platform/config.go:61-96`). The frozen variables include `PARTNER_TIMEOUT`, `BREAKER_FAILURE_THRESHOLD`, `BREAKER_OPEN_DURATION`, `BREAKER_HALF_OPEN_PROBES`, `CACHE_TTL_CEILING`, `REDIS_TIMEOUT`, and `REDIS_ADDR` (§4.2). A DR replica must receive the same values. The startup line prints the effective configuration (`cmd/quotation-api/main.go:67-69`).
+- **Configuration comes from the environment.** `main.go` loads `platform.Config` from the process environment (`cmd/quotation-api/main.go:37`, `internal/platform/config.go:61-96`). The frozen resilience variables are `PARTNER_TIMEOUT`, `BREAKER_FAILURE_THRESHOLD`, `BREAKER_OPEN_DURATION`, `BREAKER_HALF_OPEN_PROBES`, `CACHE_TTL_CEILING`, and `REDIS_TIMEOUT` (§4.2). A DR replica must receive those same values, and `TENANTS` must match the active region so the same brokers are accepted (`internal/platform/config.go:68`). `REDIS_ADDR` and `OTEL_EXPORTER_OTLP_ENDPOINT` are environment-specific: the Brazil Southeast replica uses that region's Redis and collector (`docker-compose.yml:48-49`, `internal/platform/config.go:182`). The startup line prints the effective configuration (`cmd/quotation-api/main.go:67-69`).
 - **Consistency with §3 and §6.** RF-03 and §7.3 keep the 5-year WORM audit. RF-06 and §7.5 keep HTTP 200 with a `degraded` block when one partner is unavailable. The default cache ceiling remains 300 s, the partner timeout remains 2.5 s, and the Redis timeout remains 50 ms (§4.2, §6.3). Section 6 already treats a process recreate as resetting in-memory breakers to closed.
 
 ### 7.1 Reference Topology (Proposal)
@@ -752,7 +759,7 @@ All cloud resources in this section are **production design proposals**, not pro
 
 | Data Class | RPO | RTO | Justification |
 |---|---|---|---|
-| **Audit trail** (SUSEP, 5 years, non-rewritable) | Local: **0** (synchronous write to WORM before responding). Regional: **≤ 15 min** (with replication lag alert) | **≤ 4 h** on full region loss | Losing audit records is a regulatory violation (`docs/guia-sad.md`). Regional 15 min RPO relies on Object Replication priority SLA (99% within 15 min). |
+| **Audit trail** (SUSEP, 5 years, non-rewritable) | Local: **0** (synchronous write to WORM before responding). Regional: **design target ≤ 15 min for 99% of objects** (priority replication; the remaining objects are reconciled after the source region recovers, and only if those source objects still exist). The replication-lag alert is a production proposal, not one of the three alerts in §6.1. | **≤ 4 h** on full region loss | Losing audit records is a regulatory violation (`docs/guia-sad.md`). The 15 min figure is the Object Replication priority target for 99% of objects, not a guarantee for every object. |
 | **Redis cache** | **Full loss acceptable** (ephemeral, reconstructible) | **≤ 5 min** on replica failover; **≤ 15 min** on total loss (API fails open to partners) | Cache loss impacts cost and latency, not compliance. No cross-region replication and no disk snapshots (RDB/AOF) so the cache TTL `min(ceiling, valid_for_seconds)`, with default ceiling 300 s, remains the strict LGPD disposal boundary. |
 | **Configuration & secrets** | **Last commit** / last replicated secret version | **≤ 4 h** | Stored in Git repository and replicated secret store (Key Vault) in DR region. |
 | **Telemetry (metrics & traces)** | **Loss acceptable** in affected zone/region | **≤ 4 h** | Operational data, not business or regulatory data. |
@@ -775,7 +782,7 @@ All cloud resources in this section are **production design proposals**, not pro
 1. **Detection:** Redis health check fails and cache error/miss metrics spike.
 2. **Immediate behavior:** `quotation-api` treats Redis failures as cache misses (fail-open, 50 ms client timeout, **A-05**) and routes requests directly to the per-partner circuit breakers (§4.4).
 3. **Impact:** Cache hit rate drops to 0% (partner cost temporarily returns to R$ 316,800/month run rate); cold-cache burst can saturate `partner-degrading` (**L1**, §4.8), triggering 2.5 s timeouts and degraded HTTP 200 responses. **Which effect comes first:** the extra partner cost starts on the first uncached quote, because every miss is a paid partner call. Pushing `partner-degrading` past 5 concurrent calls comes later, and only if the cold-cache burst is large enough to exceed that concurrency (L1, `docker-compose.yml:191-195`).
-4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically).
+4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically). In the local Compose stack, start Redis again with `docker compose up -d --no-deps redis`, then run `docker compose exec redis redis-cli ping`. The cache is empty after that restart, because local Redis has no persistence (`docker-compose.yml:140-142`).
 5. **Degraded-mode cost:** With the cache unavailable, partner queries return to the uncached run rate of **R$ 14,400/day** (`README.md:600`). A 15-minute total loss, at a uniform share of that daily volume, costs up to **R$ 150** in partner queries (15/1,440 × R$ 14,400). The monthly run rate while the cache stays down is **R$ 316,800**.
 6. **What degrades and what stops:** Quoting continues. What degrades is latency and partner cost, and a cold-cache burst can produce partial responses when `partner-degrading` saturates. What stops is cache service: Redis GETs and SETs fail until Redis returns. Quote serving itself does not stop.
 
@@ -795,10 +802,10 @@ All cloud resources in this section are **production design proposals**, not pro
   1. Declare regional disaster and execute IaC to spin up `quotation-api` (VM or AKS), fresh Redis, and observability stack in **Brazil Southeast** using replicated container images and Key Vault secrets (**RTO ≤ 4 h**).
   2. Verify outbound partner connectivity via Azure Firewall / Standard LB outbound rule / public IP and confirm audit writes to the local locked WORM account.
   3. Switch DNS / Traffic Manager failover to Brazil Southeast.
-  4. Reconcile any audit gap (up to **RPO ≤ 15 min** from Object Replication lag) once Brazil South recovers.
-- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Over the ≤ 4 h RTO, that cold-cache window costs up to **R$ 2,400**. The steady hit rate assumed after the cache warms is **A-01** (30% requote within 300 s), not the synthetic load hit rate. Breakers on the new replicas start closed (`internal/resilience/breaker.go:52-59`).
+  4. Reconcile any audit gap once Brazil South recovers. The regional design target is 99% of objects within 15 min. Reconciliation covers the rest only if the source objects still exist.
+- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Quoting in Brazil South stops until DNS switches, so the cold cache receives traffic only after failover. Charging the uncached rate across the whole ≤ 4 h RTO gives a conservative upper bound of **R$ 2,400**, not a measurement of the warm-up alone. The steady hit rate assumed after the cache warms is **A-01** (30% requote within 300 s), not the synthetic load hit rate. Breakers on the new replicas start closed (`internal/resilience/breaker.go:52-59`).
 - **What degrades and what stops:** On a single zone loss, quoting continues on the surviving replica; what stops is traffic to the failed zone, and Redis may degrade for up to 5 minutes during failover. On a full region loss, quoting in Brazil South stops until failover completes (RTO ≤ 4 h). After failover, quoting resumes in Brazil Southeast; what degrades is cost and latency while the new cache is cold.
-- **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**, plus up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
+- **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**. New replicas start with closed breakers, so the first calls are ordinary partner calls. After three consecutive failures, half-open probing can add up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
 
 ### 7.7 Production Deployment Diagram (Proposal)
 
