@@ -1,0 +1,1 @@
+sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-flaky"})

@@ -1,0 +1,1 @@
+sum by (partner, from, to) (increase(circuit_breaker_transitions_total{partner="partner-flaky"}[5m]))

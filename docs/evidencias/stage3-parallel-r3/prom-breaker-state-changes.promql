@@ -1,0 +1,1 @@
+changes(circuit_breaker_state{partner="partner-flaky"}[5m])

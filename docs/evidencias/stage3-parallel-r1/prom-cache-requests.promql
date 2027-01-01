@@ -1,0 +1,1 @@
+sum by (partner, result) (cache_requests_total)
