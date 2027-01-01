@@ -1,0 +1,322 @@
+{
+  "data": [
+    {
+      "traceID": "024da20444eb483eb1f8ec8027147a05",
+      "spans": [
+        {
+          "traceID": "024da20444eb483eb1f8ec8027147a05",
+          "spanID": "293e152abdad3b4b",
+          "operationName": "POST /quotes",
+          "references": [],
+          "startTime": 1798804664830244,
+          "duration": 2213,
+          "tags": [
+            {
+              "key": "cache.hits",
+              "type": "int64",
+              "value": 3
+            },
+            {
+              "key": "cache.result",
+              "type": "string",
+              "value": "all_hit"
+            },
+            {
+              "key": "cache.skipped",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "key": "circuit_breaker.short_circuited_count",
+              "type": "int64",
+              "value": 0
+            },
+            {
+              "key": "client.address",
+              "type": "string",
+              "value": "[REMOVED]"
+            },
+            {
+              "key": "http.request.body.size",
+              "type": "int64",
+              "value": 165
+            },
+            {
+              "key": "http.request.method",
+              "type": "string",
+              "value": "POST"
+            },
+            {
+              "key": "http.response.body.size",
+              "type": "int64",
+              "value": 864
+            },
+            {
+              "key": "http.response.status_code",
+              "type": "int64",
+              "value": 200
+            },
+            {
+              "key": "internal.span.format",
+              "type": "string",
+              "value": "otlp"
+            },
+            {
+              "key": "network.peer.address",
+              "type": "string",
+              "value": "[REMOVED]"
+            },
+            {
+              "key": "network.peer.port",
+              "type": "int64",
+              "value": 58458
+            },
+            {
+              "key": "network.protocol.version",
+              "type": "string",
+              "value": "1.1"
+            },
+            {
+              "key": "otel.scope.name",
+              "type": "string",
+              "value": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+            },
+            {
+              "key": "otel.scope.version",
+              "type": "string",
+              "value": "0.69.0"
+            },
+            {
+              "key": "quotation.outcome",
+              "type": "string",
+              "value": "complete"
+            },
+            {
+              "key": "server.address",
+              "type": "string",
+              "value": "quotation-api"
+            },
+            {
+              "key": "server.port",
+              "type": "int64",
+              "value": 8080
+            },
+            {
+              "key": "span.kind",
+              "type": "string",
+              "value": "server"
+            },
+            {
+              "key": "tenant_id",
+              "type": "string",
+              "value": "corretora-a"
+            },
+            {
+              "key": "url.path",
+              "type": "string",
+              "value": "/quotes"
+            },
+            {
+              "key": "url.scheme",
+              "type": "string",
+              "value": "http"
+            },
+            {
+              "key": "user_agent.original",
+              "type": "string",
+              "value": "Go-http-client/1.1"
+            }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        },
+        {
+          "traceID": "024da20444eb483eb1f8ec8027147a05",
+          "spanID": "23000d6392c156e2",
+          "operationName": "resilience.quote",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "024da20444eb483eb1f8ec8027147a05",
+              "spanID": "293e152abdad3b4b"
+            }
+          ],
+          "startTime": 1798804664830256,
+          "duration": 1215,
+          "tags": [
+            {
+              "key": "cache.result",
+              "type": "string",
+              "value": "hit"
+            },
+            {
+              "key": "circuit_breaker.short_circuited",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "key": "circuit_breaker.state",
+              "type": "string",
+              "value": "closed"
+            },
+            {
+              "key": "internal.span.format",
+              "type": "string",
+              "value": "otlp"
+            },
+            {
+              "key": "otel.scope.name",
+              "type": "string",
+              "value": "quotation-api"
+            },
+            {
+              "key": "partner",
+              "type": "string",
+              "value": "partner-slow"
+            },
+            {
+              "key": "span.kind",
+              "type": "string",
+              "value": "internal"
+            }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        },
+        {
+          "traceID": "024da20444eb483eb1f8ec8027147a05",
+          "spanID": "9cf4430a6a98a600",
+          "operationName": "resilience.quote",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "024da20444eb483eb1f8ec8027147a05",
+              "spanID": "293e152abdad3b4b"
+            }
+          ],
+          "startTime": 1798804664831474,
+          "duration": 854,
+          "tags": [
+            {
+              "key": "cache.result",
+              "type": "string",
+              "value": "hit"
+            },
+            {
+              "key": "circuit_breaker.short_circuited",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "key": "circuit_breaker.state",
+              "type": "string",
+              "value": "closed"
+            },
+            {
+              "key": "internal.span.format",
+              "type": "string",
+              "value": "otlp"
+            },
+            {
+              "key": "otel.scope.name",
+              "type": "string",
+              "value": "quotation-api"
+            },
+            {
+              "key": "partner",
+              "type": "string",
+              "value": "partner-flaky"
+            },
+            {
+              "key": "span.kind",
+              "type": "string",
+              "value": "internal"
+            }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        },
+        {
+          "traceID": "024da20444eb483eb1f8ec8027147a05",
+          "spanID": "557c3cd37c567f3e",
+          "operationName": "resilience.quote",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "024da20444eb483eb1f8ec8027147a05",
+              "spanID": "293e152abdad3b4b"
+            }
+          ],
+          "startTime": 1798804664832331,
+          "duration": 103,
+          "tags": [
+            {
+              "key": "cache.result",
+              "type": "string",
+              "value": "hit"
+            },
+            {
+              "key": "circuit_breaker.short_circuited",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "key": "circuit_breaker.state",
+              "type": "string",
+              "value": "closed"
+            },
+            {
+              "key": "internal.span.format",
+              "type": "string",
+              "value": "otlp"
+            },
+            {
+              "key": "otel.scope.name",
+              "type": "string",
+              "value": "quotation-api"
+            },
+            {
+              "key": "partner",
+              "type": "string",
+              "value": "partner-degrading"
+            },
+            {
+              "key": "span.kind",
+              "type": "string",
+              "value": "internal"
+            }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        }
+      ],
+      "processes": {
+        "p1": {
+          "serviceName": "quotation-api",
+          "tags": [
+            {
+              "key": "telemetry.sdk.language",
+              "type": "string",
+              "value": "go"
+            },
+            {
+              "key": "telemetry.sdk.name",
+              "type": "string",
+              "value": "opentelemetry"
+            },
+            {
+              "key": "telemetry.sdk.version",
+              "type": "string",
+              "value": "1.44.0"
+            }
+          ]
+        }
+      },
+      "warnings": null
+    }
+  ]
+}

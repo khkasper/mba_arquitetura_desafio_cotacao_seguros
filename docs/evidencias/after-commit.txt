@@ -1,0 +1,13 @@
+c881f644ba41c355e03bbba52bb174464896ebef
+?? docs/evidencias/after-commit.txt
+?? docs/evidencias/before-after-report.md
+?? docs/evidencias/box-rehearsal-39.md
+?? docs/evidencias/runbook-mac-evidence.md
+?? docs/evidencias/scripts/capture-run-evidence.sh
+?? docs/evidencias/scripts/check-compose-env.sh
+?? docs/evidencias/scripts/check-pii.sh
+?? docs/evidencias/scripts/collect-round.sh
+?? docs/evidencias/scripts/plot-evidence-charts.py
+?? docs/evidencias/scripts/rnf04-jaeger.jq
+?? docs/evidencias/scripts/scrub-evidence.sh
+?? docs/evidencias/scripts/scrub-pii.jq

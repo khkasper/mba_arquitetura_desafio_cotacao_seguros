@@ -1,0 +1,1 @@
+sum by (partner, outcome) (partner_requests_total)

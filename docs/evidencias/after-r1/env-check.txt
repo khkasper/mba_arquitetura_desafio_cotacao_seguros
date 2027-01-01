@@ -1,0 +1,9 @@
+quotation-api environment (config, after)
+REDIS_ADDR=redis:6379
+PARTNER_TIMEOUT=<absent>
+BREAKER_FAILURE_THRESHOLD=<absent>
+BREAKER_OPEN_DURATION=<absent>
+BREAKER_HALF_OPEN_PROBES=<absent>
+CACHE_TTL_CEILING=<absent>
+REDIS_TIMEOUT=<absent>
+PASS: quotation-api uses the expected default configuration
