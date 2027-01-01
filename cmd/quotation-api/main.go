@@ -73,12 +73,10 @@ func main() {
 	}
 
 	partnerClient := partner.NewClient(partner.WithTimeout(cfg.PartnerTimeout))
-	breakers := resilience.NewGroup(cfg.Partners, partnerClient, resilience.Config{
-		FailureThreshold:         cfg.BreakerFailureThreshold,
-		OpenTimeout:              cfg.BreakerOpenDuration,
-		HalfOpenMaxProbes:        cfg.BreakerHalfOpenProbes,
-		HalfOpenSuccessThreshold: 1,
-	})
+	breakers, err := wireResilienceTelemetry(cfg, partnerClient)
+	if err != nil {
+		log.Fatalf("quotation-api: breaker metrics: %v", err)
+	}
 	store := cache.NewRedis(redisClient, cfg.RedisTimeout)
 
 	api := quotation.NewAPI(

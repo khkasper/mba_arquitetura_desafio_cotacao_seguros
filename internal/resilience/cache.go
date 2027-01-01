@@ -3,7 +3,9 @@ package resilience
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/GuilhermeOliveira591/mba_arquitetura_desafio_cotacao_seguros/internal/cache"
@@ -32,6 +34,10 @@ type CachedQuoter struct {
 	store      cache.Store
 	ttlCeiling time.Duration
 	now        func() time.Time
+}
+
+type recordedStateReader interface {
+	RecordedBreakerState(partner string) string
 }
 
 // ValidateCacheTTLCeiling applies the SAD ceiling rules: duration > 0 and ≤ 300s.
@@ -66,9 +72,26 @@ func NewCachedQuoter(next quotation.Quoter, store cache.Store, ttlCeiling time.D
 }
 
 func (c *CachedQuoter) Quote(ctx context.Context, p platform.Partner, request any) (partner.Quote, error) {
-	if cached, hit := c.cachedQuote(ctx, p, request); hit {
+	ctx, span := startQuoteSpan(ctx, p.Name)
+	defer span.End()
+
+	if cached, hit, skipped := c.cachedQuote(ctx, p, request); skipped {
+		setQuoteAttr(ctx, attrCacheResult("skipped"), attrShortCircuited(false))
+		c.annotateBreakerState(ctx, p.Name)
+		quote, err := c.next.Quote(ctx, p, request)
+		if err == nil {
+			c.storeQuote(ctx, p, request, quote)
+		}
+		return quote, err
+	} else if hit {
+		RecordCacheRequest(p.Name, "hit")
+		setQuoteAttr(ctx, attrCacheResult("hit"), attrShortCircuited(false))
+		c.annotateBreakerState(ctx, p.Name)
 		return cached, nil
 	}
+
+	RecordCacheRequest(p.Name, "miss")
+	setQuoteAttr(ctx, attrCacheResult("miss"))
 
 	quote, err := c.next.Quote(ctx, p, request)
 	if err == nil {
@@ -77,24 +100,33 @@ func (c *CachedQuoter) Quote(ctx context.Context, p platform.Partner, request an
 	return quote, err
 }
 
-func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, request any) (partner.Quote, bool) {
+func (c *CachedQuoter) annotateBreakerState(ctx context.Context, partnerName string) {
+	if reader, ok := c.next.(recordedStateReader); ok {
+		setQuoteAttr(ctx, attrBreakerState(State(reader.RecordedBreakerState(partnerName))))
+	}
+}
+
+func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, request any) (partner.Quote, bool, bool) {
 	tenant, risk, ok := quotation.CacheIdentity(request)
 	if !ok || !quotation.CacheKeyAllowed(tenant, p.Name) {
-		return partner.Quote{}, false
+		return partner.Quote{}, false, true
 	}
 
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
 	raw, err := c.store.Get(ctx, key)
 	if err != nil {
-		return partner.Quote{}, false
+		if !errors.Is(err, cache.ErrMiss) {
+			RecordCacheError("get")
+		}
+		return partner.Quote{}, false, false
 	}
 
 	var entry cacheEntry
 	if err := json.Unmarshal(raw, &entry); err != nil {
-		return partner.Quote{}, false
+		return partner.Quote{}, false, false
 	}
 	if entry.QueriedAt == "" {
-		return partner.Quote{}, false
+		return partner.Quote{}, false, false
 	}
 
 	quote := entry.Quote
@@ -102,7 +134,7 @@ func (c *CachedQuoter) cachedQuote(ctx context.Context, p platform.Partner, requ
 	quote.Source = cacheSource
 	quote.OriginalQuoteID = entry.Quote.QuoteID
 	quote.QueriedAt = entry.QueriedAt
-	return quote, true
+	return quote, true, false
 }
 
 func (c *CachedQuoter) storeQuote(ctx context.Context, p platform.Partner, request any, quote partner.Quote) {
@@ -128,7 +160,10 @@ func (c *CachedQuoter) storeQuote(ctx context.Context, p platform.Partner, reque
 		return
 	}
 	key := quotation.QuoteCacheKey(tenant, p.Name, risk)
-	_ = c.store.Set(ctx, key, raw, ttl)
+	if err := c.store.Set(ctx, key, raw, ttl); err != nil {
+		RecordCacheError("set")
+		log.Printf("quotation-api: cache set failed partner=%s", p.Name)
+	}
 }
 
 func cacheTTL(ceiling time.Duration, validForSeconds int64) time.Duration {

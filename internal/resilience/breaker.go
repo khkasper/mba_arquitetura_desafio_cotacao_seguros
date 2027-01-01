@@ -1,7 +1,9 @@
 package resilience
 
 import (
+	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,15 +30,17 @@ type Config struct {
 // Breaker is one partner's circuit breaker. State is guarded by a mutex and a
 // generation counter; a result from a previous generation is ignored.
 type Breaker struct {
-	mu                sync.Mutex
-	partner           string
-	cfg               Config
-	state             State
-	failures          int
-	openedAt          time.Time
-	generation        uint64
-	probes            int
-	halfOpenSuccesses int
+	mu                 sync.Mutex
+	partner            string
+	cfg                Config
+	state              State
+	failures           int
+	openedAt           time.Time
+	generation         uint64
+	probes             int
+	halfOpenSuccesses  int
+	callsSent          atomic.Int64
+	halfOpenProbesSent int64
 }
 
 type admission struct {
@@ -67,18 +71,39 @@ func (b *Breaker) State() State {
 	return b.state
 }
 
+// RecordedState returns the stored breaker state. The circuit_breaker_state
+// gauge publishes this value, not the effective State().
+func (b *Breaker) RecordedState() State {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.state
+}
+
+func (b *Breaker) markSent(adm admission) {
+	b.callsSent.Add(1)
+	if !adm.probe {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if adm.generation == b.generation && b.state == StateHalfOpen {
+		b.halfOpenProbesSent++
+	}
+}
+
 func (b *Breaker) inFlightProbes() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.probes
 }
 
-func (b *Breaker) admit() admission {
+func (b *Breaker) admit(ctx context.Context) admission {
 	b.mu.Lock()
 	var hookFrom, hookTo State
+	var loggedProbes int64
 	notify := false
 	if b.state == StateOpen && b.cfg.Now().Sub(b.openedAt) >= b.cfg.OpenTimeout {
-		hookFrom, hookTo, notify = b.transitionLocked(StateHalfOpen)
+		hookFrom, hookTo, loggedProbes, notify = b.transitionLocked(StateHalfOpen)
 	}
 
 	var adm admission
@@ -97,17 +122,22 @@ func (b *Breaker) admit() admission {
 	}
 	partner := b.partner
 	hook := b.cfg.OnTransition
+	callsSent := b.callsSent.Load()
 	b.mu.Unlock()
 
-	if notify && hook != nil {
-		hook(partner, hookFrom, hookTo)
+	if notify {
+		if hook != nil {
+			hook(partner, hookFrom, hookTo)
+		}
+		logBreakerTransition(ctx, partner, hookFrom, hookTo, callsSent, loggedProbes)
 	}
 	return adm
 }
 
-func (b *Breaker) record(adm admission, outcome outcomeKind) {
+func (b *Breaker) record(ctx context.Context, adm admission, outcome outcomeKind) {
 	b.mu.Lock()
 	var hookFrom, hookTo State
+	var loggedProbes int64
 	notify := false
 
 	if adm.generation != b.generation {
@@ -126,43 +156,54 @@ func (b *Breaker) record(adm admission, outcome outcomeKind) {
 		if b.state == StateHalfOpen {
 			b.halfOpenSuccesses++
 			if b.halfOpenSuccesses >= b.cfg.HalfOpenSuccessThreshold {
-				hookFrom, hookTo, notify = b.transitionLocked(StateClosed)
+				hookFrom, hookTo, loggedProbes, notify = b.transitionLocked(StateClosed)
 			}
 		}
 	case outcomeFailure:
 		if b.state == StateHalfOpen {
 			b.openedAt = b.cfg.Now()
-			hookFrom, hookTo, notify = b.transitionLocked(StateOpen)
+			hookFrom, hookTo, loggedProbes, notify = b.transitionLocked(StateOpen)
 			break
 		}
 		b.failures++
 		if b.state == StateClosed && b.failures >= b.cfg.FailureThreshold {
 			b.openedAt = b.cfg.Now()
-			hookFrom, hookTo, notify = b.transitionLocked(StateOpen)
+			hookFrom, hookTo, loggedProbes, notify = b.transitionLocked(StateOpen)
 		}
 	}
 	partner := b.partner
 	hook := b.cfg.OnTransition
+	callsSent := b.callsSent.Load()
 	b.mu.Unlock()
 
-	if notify && hook != nil {
-		hook(partner, hookFrom, hookTo)
+	if notify {
+		if hook != nil {
+			hook(partner, hookFrom, hookTo)
+		}
+		logBreakerTransition(ctx, partner, hookFrom, hookTo, callsSent, loggedProbes)
 	}
 }
 
-func (b *Breaker) transitionLocked(to State) (State, State, bool) {
+func (b *Breaker) transitionLocked(to State) (State, State, int64, bool) {
 	from := b.state
 	if from == to {
-		return from, to, false
+		return from, to, 0, false
+	}
+	loggedProbes := int64(0)
+	if from == StateHalfOpen {
+		loggedProbes = b.halfOpenProbesSent
 	}
 	b.state = to
 	b.generation++
 	b.probes = 0
 	b.halfOpenSuccesses = 0
+	if to == StateHalfOpen {
+		b.halfOpenProbesSent = 0
+	}
 	if to == StateClosed {
 		b.failures = 0
 	}
-	return from, to, true
+	return from, to, loggedProbes, true
 }
 
 type outcomeKind int
