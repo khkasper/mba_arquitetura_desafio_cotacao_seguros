@@ -17,7 +17,7 @@ The baseline called three partner insurers in sequence, with no timeout, breaker
 - Baseline: [docs/evidencias/baseline/](docs/evidencias/baseline/)
 - Operations: [docs/operations.md](docs/operations.md)
 
-Stage 3, the optional parallelization bonus, was not measured. There is no stage 3 report in `docs/evidencias/`.
+The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is complementary evidence in [docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md). Three runs on the target workstation at `0c0fd7c` recorded load-phase p95 205/199/200 ms, load-phase p99 213/216/219 ms, load-phase throughput 815.8/794.7/773.6 req/s, and load-phase HTTP 200 200/200 (`docs/evidencias/stage3-parallel-report.md:33-37`). Whole-run outcomes, over all 210 requests of each run (10 baseline + 200 load), were 192 complete / 18 partial / 0 refused, the same whole-run counts as stage 2 R1 (`docs/evidencias/stage3-parallel-report.md:35-37`, `docs/evidencias/after-r1/prom-instant-quotation_responses_total.json:20`, `docs/evidencias/before-after-report.md:69-72`). The 185 complete and 15 partial in the table below are the stage 2 load phase only. Baseline-phase p95, from 10 requests of which 5 are cold and equal to the maximum, was 1.69/1.68/1.68 s versus 2.05 s in stage 2, about 18% lower (`docs/evidencias/stage3-parallel-report.md:39`, `docs/evidencias/stage3-parallel-report.md:47`, `cmd/loadgen/report.go:86-94`). Under the standard load, load-phase throughput stays within run-to-run variation of stage 2, and load-phase p95 and p99 were 1 to 7 ms above stage 2 in all three runs; three runs are not enough to claim a gain or a loss under load (`docs/evidencias/stage3-parallel-report.md:57`).
 
 ## Measured before and after
 
@@ -44,9 +44,31 @@ make down && make reproduce   # Makefile:13-15 and Makefile:30-33
 make load        # Makefile:35-37, only when the stack is already up
 ```
 
-`make down` removes the Compose volumes (`Makefile:13-15`). `make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback only in `cmd/quotation-api/main.go:83-89`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:35-42`, `internal/quotation/service.go:48`, `internal/quotation/service.go:60`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:83-87`).
+`make down` removes the Compose volumes (`Makefile:13-15`). `make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback in `cmd/quotation-api/wiring.go:39-48`, called from `cmd/quotation-api/main.go:82`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:63-71`, `internal/quotation/service.go:75-78`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:82-88`).
 
-`WithParallel` is not implemented. There is no boot switch for it (`docs/sad.md:622`).
+`WithParallel` is implemented and off by default (`internal/quotation/service.go:84-88`, `docs/sad.md:637`). `LoadConfig` reads `PARALLEL_AGGREGATION` and treats an empty or unset value as false (`internal/platform/config.go:99`). The boot passes `WithParallel` only when that value is true (`cmd/quotation-api/wiring.go:39-48`, `cmd/quotation-api/main.go:82`). Compose defaults it to false (`docker-compose.yml:50`).
+
+Without parallelization, the official stage 2 path assumes `PARALLEL_AGGREGATION` is not exported as true. Set it false, or run `unset PARALLEL_AGGREGATION`, then:
+
+```bash
+make down && PARALLEL_AGGREGATION=false make reproduce
+```
+
+Confirm `parallel_aggregation=false` on the startup line (`cmd/quotation-api/main.go:67-69`).
+
+Use this command to run with parallelization. The stage 3 measurement used the same load with `PARALLEL_AGGREGATION` exported (`docs/evidencias/stage3-parallel-report.md:17-24`). `make down` does not need the variable. `make reproduce` starts Compose, and Compose reads `PARALLEL_AGGREGATION` from the shell environment (`docker-compose.yml:50`):
+
+```bash
+make down && PARALLEL_AGGREGATION=true make reproduce
+```
+
+Confirm `parallel_aggregation=true` on the startup line (`cmd/quotation-api/main.go:67-69`). For a local process, `PARALLEL_AGGREGATION=true make run`. To return to the serial path:
+
+```bash
+PARALLEL_AGGREGATION=false docker compose up -d --no-deps --force-recreate quotation-api
+```
+
+Confirm `parallel_aggregation=false` on the startup line. An ordinary `docker compose restart` keeps the container's existing environment.
 
 To reproduce the after measurement:
 
@@ -66,7 +88,7 @@ The cache key is written in full as:
 
 `quote:v1:{tenant}:{partner}:{sha256(normalized risk)}`
 
-The tenant comes from the `X-Tenant-Id` header, not from the request body. The normalized risk includes `driver.document`, `driver.birth_year`, `vehicle.plate`, `vehicle.model`, `vehicle.year`, `vehicle.value_cents`, and `coverage` (`internal/quotation/request.go:10-26`, `internal/quotation/cachekey.go:51-53`). The default TTL ceiling is 300 s, and that ceiling is the disposal period (`internal/platform/config.go:53`, `internal/platform/config.go:57`). A cached offer is marked with `source: "cache"`, `original_quote_id`, and `queried_at`.
+The tenant comes from the `X-Tenant-Id` header, not from the request body. The normalized risk includes `driver.document`, `driver.birth_year`, `vehicle.plate`, `vehicle.model`, `vehicle.year`, `vehicle.value_cents`, and `coverage` (`internal/quotation/request.go:10-26`, `internal/quotation/cachekey.go:51-53`). The default TTL ceiling is 300 s, and that ceiling is the disposal period (`internal/platform/config.go:57`, `internal/platform/config.go:61`). A cached offer is marked with `source: "cache"`, `original_quote_id`, and `queried_at`.
 
 With fallback enabled, one missing partner still returns HTTP 200. The body keeps the offers that arrived and adds a `degraded.missing_partners` list (`internal/quotation/request.go:59-69`, `docs/sad.md:473-493`). If every partner fails, the response is HTTP 503. A partial HTTP 200 counts as a successful response under the degraded contract.
 
@@ -117,7 +139,7 @@ Root quotation span:
 | `quotation.outcome` | `complete`, `partial`, or `refused`. Omitted when the client cancels, when the parent deadline expires, and when a partner fails with fallback off (`docs/sad.md:363`) | `internal/quotation/telemetry.go:76` |
 | `tenant_id` | Broker tenant. Allowed on the span; omitted when the tenant is empty | `internal/quotation/telemetry.go:79` |
 
-The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
+The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). On the target workstation, after a default run, the same query returned 3 series, one per partner, each with a count above zero: partner-degrading 5, partner-flaky 47, partner-slow 5 (`docs/evidencias/stage3-parallel-report.md:67-69`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
 
 Breaker panels:
 
@@ -128,9 +150,9 @@ sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-f
 
 ## Implemented and proposed
 
-Implemented in the PoC: partner timeout, circuit breaker, Redis cache, fallback, configuration, and the metrics above.
+Implemented in the PoC: partner timeout, circuit breaker, Redis cache, fallback, configuration, the metrics above, and `WithParallel` (off by default).
 
-Still a proposal in the SAD: Azure hosting, the WORM audit store, and disaster recovery. `WithParallel` is not in the code.
+Still a proposal in the SAD: Azure hosting, the WORM audit store, and disaster recovery.
 
 ## Tests
 
@@ -156,9 +178,9 @@ The saved evidence run is [docs/evidencias/make-test.txt](docs/evidencias/make-t
 - The DR partner-egress path is not verified.
 - The WORM and Object Replication test is not done.
 - `WithCache` and `WithFallback` are off unless `cmd/quotation-api/main.go` enables them.
-- `WithParallel` is not implemented.
+- `WithParallel` is off unless `PARALLEL_AGGREGATION` is true. Stage 3 is complementary bonus evidence ([docs/evidencias/stage3-parallel-report.md](docs/evidencias/stage3-parallel-report.md)); the official report stays stage 1 × stage 2.
 - The breaker lives in the memory of each process.
-- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:692`).
+- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:707`).
 
 ## What would be done differently
 
