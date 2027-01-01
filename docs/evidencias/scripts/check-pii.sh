@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Returns 0 only when no sensitive pattern is found.
-set -u
+set -euo pipefail
 if [ "$#" -eq 0 ]; then echo "usage: bash check-pii.sh FILE..." >&2; exit 2; fi
 
 # Strips technical IDs so that hexadecimal digits and timestamps do not match.
@@ -41,6 +41,12 @@ for f in "$@"; do
   fi
   if grep -oE '(^|[^0-9A-Za-z])[0-9]{11}([^0-9A-Za-z]|$)' "$work" | sort -u | head -n 20 | grep .; then
     echo "PII: possible 11-digit document in $f"
+    acha=1
+  fi
+  # Email addresses. The domain must contain a dot, so image digests such as
+  # "image@sha256:..." do not match.
+  if grep -oEi '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' "$work" | sort -u | head -n 20 | grep .; then
+    echo "PII: email address in $f"
     acha=1
   fi
   rm -f "$work"
