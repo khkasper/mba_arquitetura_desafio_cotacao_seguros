@@ -377,6 +377,45 @@ func TestParallelIsolationKeepsTenantCaseInDistinctKeys(t *testing.T) {
 	}
 }
 
+func TestParallelIsolationHandlerCoverageEmptyAndComprehensiveShareAKey(t *testing.T) {
+	mode := parallelIsolationMode()
+	risk := isolationRisk()
+
+	quoteWith := func(body string) []string {
+		clock := newIsolationClock()
+		store := newCountingStore(cache.NewMemory(func() time.Time { return clock }))
+		api := isolationAPI(t, newBrokerPremiumQuoter(), store, mode)
+		response := postIsolationQuotes(api, isolationBrokerA, body)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", response.Code, response.Body)
+		}
+		return store.uniqueWrittenKeys()
+	}
+
+	omitted := quoteWith(isolationBodyWithoutCoverage())
+	empty := quoteWith(isolationBody(""))
+	comprehensive := quoteWith(isolationBody("comprehensive"))
+	thirdParty := quoteWith(isolationBody("third_party"))
+
+	assertKeysMatchLiteralFormat(t, omitted, isolationBrokerA, risk)
+	assertKeysMatchLiteralFormat(t, empty, isolationBrokerA, risk)
+	assertKeysMatchLiteralFormat(t, comprehensive, isolationBrokerA, risk)
+
+	if !sameKeySet(omitted, comprehensive) {
+		t.Fatalf("omitted coverage keys %v, want the same keys as comprehensive %v", omitted, comprehensive)
+	}
+	if !sameKeySet(empty, comprehensive) {
+		t.Fatalf("empty coverage keys %v, want the same keys as comprehensive %v", empty, comprehensive)
+	}
+	if sameKeySet(thirdParty, comprehensive) {
+		t.Fatalf("third_party keys %v matched comprehensive", thirdParty)
+	}
+
+	thirdPartyRisk := risk
+	thirdPartyRisk.Coverage = "third_party"
+	assertKeysMatchLiteralFormat(t, thirdParty, isolationBrokerA, thirdPartyRisk)
+}
+
 func assertTenantCasePremiums(t *testing.T, response quotation.Response, tenant string, premium int64) {
 	t.Helper()
 	if response.TenantID != tenant {

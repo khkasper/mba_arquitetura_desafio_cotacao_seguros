@@ -34,11 +34,14 @@ type Service struct {
 
 // partnerCall is one partner's collected quote or error. Serial and parallel
 // collection both produce a slice in partner-list order so aggregation stays
-// identical.
+// identical. ctxDone and reason are snapshotted when that partner's Quote
+// returns, matching the original loop that inspected the context immediately.
 type partnerCall struct {
 	partner platform.Partner
 	quote   partner.Quote
 	err     error
+	ctxDone bool
+	reason  string
 }
 
 // NewService builds the aggregator. The two-argument call keeps the base
@@ -115,8 +118,9 @@ func (s *Service) quotePartnersSerial(ctx context.Context, forPartner PartnerReq
 	results := make([]partnerCall, 0, len(s.partners))
 	for _, p := range s.partners {
 		quote, err := s.quoter.Quote(ctx, p, forPartner)
-		results = append(results, partnerCall{partner: p, quote: quote, err: err})
-		if err != nil && (ctx.Err() != nil || !s.fallback) {
+		call := snapshotPartnerCall(ctx, p, quote, err)
+		results = append(results, call)
+		if err != nil && (call.ctxDone || !s.fallback) {
 			break
 		}
 	}
@@ -128,17 +132,41 @@ func (s *Service) quotePartnersSerial(ctx context.Context, forPartner PartnerReq
 // It waits for every call: one failure does not cancel the others.
 func (s *Service) quotePartnersParallel(ctx context.Context, forPartner PartnerRequest) []partnerCall {
 	results := make([]partnerCall, len(s.partners))
+	panics := make([]any, len(s.partners))
 	var wg sync.WaitGroup
 	wg.Add(len(s.partners))
 	for i, p := range s.partners {
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					panics[i] = recovered
+				}
+			}()
 			quote, err := s.quoter.Quote(ctx, p, forPartner)
-			results[i] = partnerCall{partner: p, quote: quote, err: err}
+			results[i] = snapshotPartnerCall(ctx, p, quote, err)
 		}()
 	}
 	wg.Wait()
+	for _, recovered := range panics {
+		if recovered != nil {
+			panic(recovered)
+		}
+	}
 	return results
+}
+
+func snapshotPartnerCall(ctx context.Context, p platform.Partner, quote partner.Quote, err error) partnerCall {
+	call := partnerCall{
+		partner: p,
+		quote:   quote,
+		err:     err,
+		ctxDone: ctx.Err() != nil,
+	}
+	if err != nil {
+		call.reason = missingReason(ctx, err)
+	}
+	return call
 }
 
 // aggregatePartnerCalls applies the shared fallback, sort, telemetry, and
@@ -154,11 +182,11 @@ func (s *Service) aggregatePartnerCalls(ctx context.Context, tenant string, star
 			if errors.Is(result.err, partner.ErrCircuitOpen) {
 				shortCircuits++
 			}
-			if ctx.Err() != nil || !s.fallback {
+			if result.ctxDone || !s.fallback {
 				annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, "", false)
 				return Response{}, result.err
 			}
-			missing = append(missing, MissingPartner{Partner: result.partner.Name, Reason: missingReason(ctx, result.err)})
+			missing = append(missing, MissingPartner{Partner: result.partner.Name, Reason: result.reason})
 			continue
 		}
 		if result.quote.Source == "cache" {
