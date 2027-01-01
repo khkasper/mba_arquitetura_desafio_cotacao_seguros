@@ -76,7 +76,7 @@ func (e *UnavailableError) Error() string {
 func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Response, error) {
 	start := time.Now()
 	forPartner := PartnerRequest{Broker: tenant, Request: request}
-	cacheSkipped := !s.cache || tenant == ""
+	cacheSkipped := s.cacheLookupsSkipped(tenant)
 	cacheHits := 0
 	shortCircuits := 0
 
@@ -124,6 +124,23 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 	RecordQuotationResponse(outcome)
 	annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, outcome, false)
 	return response, nil
+}
+
+// cacheLookupsSkipped is true when WithCache is off or CacheKeyAllowed rejects
+// the tenant or any partner name (empty value or a colon), matching the cache.
+func (s *Service) cacheLookupsSkipped(tenant string) bool {
+	if !s.cache {
+		return true
+	}
+	if len(s.partners) == 0 {
+		return !CacheKeyAllowed(tenant, "partner")
+	}
+	for _, p := range s.partners {
+		if !CacheKeyAllowed(tenant, p.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 func missingReason(ctx context.Context, err error) string {

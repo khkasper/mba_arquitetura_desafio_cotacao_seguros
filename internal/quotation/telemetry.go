@@ -71,8 +71,10 @@ func annotateRootSpan(ctx context.Context, tenant string, cacheHits, partners, s
 		attribute.Int("cache.hits", cacheHits),
 		attribute.Bool("cache.skipped", cacheSkipped),
 		attribute.Int("circuit_breaker.short_circuited_count", shortCircuits),
-		attribute.String("quotation.outcome", outcome),
 	)
+	if outcome != "" {
+		span.SetAttributes(attribute.String("quotation.outcome", outcome))
+	}
 	if tenant != "" {
 		span.SetAttributes(attribute.String("tenant_id", tenant))
 	}

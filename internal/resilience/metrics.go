@@ -12,37 +12,50 @@ import (
 const meterName = "quotation-api"
 
 var (
-	stateBindMu sync.Mutex
-	stateGroup  *Group
+	stateBindMu     sync.Mutex
+	stateRegisterMu sync.Mutex
+	stateGroup      *Group
+	stateProvider   metric.MeterProvider
+	stateRegistered bool
+
+	instMu                  sync.Mutex
+	instOnce                sync.Once
+	instProvider            metric.MeterProvider
+	partnerRequestsCounter  metric.Int64Counter
+	cacheRequestsCounter    metric.Int64Counter
+	cacheErrorsCounter      metric.Int64Counter
+	breakerTransitionsCount metric.Int64Counter
 )
 
 func meter() metric.Meter {
 	return otel.Meter(meterName)
 }
 
-func partnerRequestsCounter() metric.Int64Counter {
-	c, _ := meter().Int64Counter("partner.requests")
-	return c
-}
-
-func cacheRequestsCounter() metric.Int64Counter {
-	c, _ := meter().Int64Counter("cache.requests")
-	return c
-}
-
-func cacheErrorsCounter() metric.Int64Counter {
-	c, _ := meter().Int64Counter("cache.errors")
-	return c
-}
-
-func breakerTransitionsCounter() metric.Int64Counter {
-	c, _ := meter().Int64Counter("circuit_breaker.transitions")
-	return c
+func ensureInstruments() {
+	provider := otel.GetMeterProvider()
+	instMu.Lock()
+	defer instMu.Unlock()
+	if instProvider != provider {
+		instOnce = sync.Once{}
+		instProvider = provider
+		partnerRequestsCounter = nil
+		cacheRequestsCounter = nil
+		cacheErrorsCounter = nil
+		breakerTransitionsCount = nil
+	}
+	instOnce.Do(func() {
+		m := provider.Meter(meterName)
+		partnerRequestsCounter, _ = m.Int64Counter("partner.requests")
+		cacheRequestsCounter, _ = m.Int64Counter("cache.requests")
+		cacheErrorsCounter, _ = m.Int64Counter("cache.errors")
+		breakerTransitionsCount, _ = m.Int64Counter("circuit_breaker.transitions")
+	})
 }
 
 // RecordPartnerRequest increments partner_requests_total{partner,outcome}.
 func RecordPartnerRequest(partner, outcome string) {
-	partnerRequestsCounter().Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments()
+	partnerRequestsCounter.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("outcome", outcome),
 	))
@@ -50,7 +63,8 @@ func RecordPartnerRequest(partner, outcome string) {
 
 // RecordCacheRequest increments cache_requests_total{partner,result}.
 func RecordCacheRequest(partner, result string) {
-	cacheRequestsCounter().Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments()
+	cacheRequestsCounter.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("result", result),
 	))
@@ -58,14 +72,16 @@ func RecordCacheRequest(partner, result string) {
 
 // RecordCacheError increments cache_errors_total{operation}.
 func RecordCacheError(operation string) {
-	cacheErrorsCounter().Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments()
+	cacheErrorsCounter.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("operation", operation),
 	))
 }
 
 // RecordBreakerTransition increments circuit_breaker_transitions_total{partner,from,to}.
 func RecordBreakerTransition(partner string, from, to State) {
-	breakerTransitionsCounter().Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments()
+	breakerTransitionsCount.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("from", string(from)),
 		attribute.String("to", string(to)),
@@ -85,16 +101,26 @@ func gaugeValue(state State) int64 {
 
 // BindBreakerState registers the circuit_breaker.state observable gauge.
 // The callback publishes each breaker's recorded state, not State().
+// A second call on the same meter provider updates the group and does not
+// register another callback.
 func BindBreakerState(group *Group) error {
+	stateRegisterMu.Lock()
+	defer stateRegisterMu.Unlock()
+
 	stateBindMu.Lock()
 	stateGroup = group
 	stateBindMu.Unlock()
 
-	gauge, err := meter().Int64ObservableGauge("circuit_breaker.state")
+	provider := otel.GetMeterProvider()
+	if stateRegistered && stateProvider == provider {
+		return nil
+	}
+
+	gauge, err := provider.Meter(meterName).Int64ObservableGauge("circuit_breaker.state")
 	if err != nil {
 		return err
 	}
-	_, err = meter().RegisterCallback(func(_ context.Context, observer metric.Observer) error {
+	_, err = provider.Meter(meterName).RegisterCallback(func(_ context.Context, observer metric.Observer) error {
 		stateBindMu.Lock()
 		g := stateGroup
 		stateBindMu.Unlock()
@@ -112,12 +138,18 @@ func BindBreakerState(group *Group) error {
 		}
 		return nil
 	}, gauge)
-	return err
+	if err != nil {
+		return err
+	}
+	stateProvider = provider
+	stateRegistered = true
+	return nil
 }
 
 // InitSeries creates the frozen business series at boot so they exist before
 // the first request (plan #24).
 func InitSeries(partners []string) {
+	ensureInstruments()
 	outcomes := []string{"success", "error", "timeout", "rejected", "canceled"}
 	results := []string{"hit", "miss"}
 	operations := []string{"get", "set"}
@@ -131,19 +163,19 @@ func InitSeries(partners []string) {
 	ctx := context.Background()
 	for _, partner := range partners {
 		for _, outcome := range outcomes {
-			partnerRequestsCounter().Add(ctx, 0, metric.WithAttributes(
+			partnerRequestsCounter.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("outcome", outcome),
 			))
 		}
 		for _, result := range results {
-			cacheRequestsCounter().Add(ctx, 0, metric.WithAttributes(
+			cacheRequestsCounter.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("result", result),
 			))
 		}
 		for _, pair := range transitions {
-			breakerTransitionsCounter().Add(ctx, 0, metric.WithAttributes(
+			breakerTransitionsCount.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("from", string(pair[0])),
 				attribute.String("to", string(pair[1])),
@@ -151,7 +183,7 @@ func InitSeries(partners []string) {
 		}
 	}
 	for _, operation := range operations {
-		cacheErrorsCounter().Add(ctx, 0, metric.WithAttributes(
+		cacheErrorsCounter.Add(ctx, 0, metric.WithAttributes(
 			attribute.String("operation", operation),
 		))
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http/httptrace"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -257,9 +258,9 @@ func TestTransitionsCounterAndSlogOnCloseCycleAndFailedProbe(t *testing.T) {
 	if len(records) != 3 {
 		t.Fatalf("slog records %d, want 3: %+v", len(records), records)
 	}
-	assertTransitionLog(t, records[0], "closed", "open", 0)
-	assertTransitionLog(t, records[1], "open", "half_open", 0)
-	assertTransitionLog(t, records[2], "half_open", "closed", 1)
+	assertTransitionLog(t, records[0], "closed", "open", 0, 3)
+	assertTransitionLog(t, records[1], "open", "half_open", 0, 3)
+	assertTransitionLog(t, records[2], "half_open", "closed", 1, 4)
 
 	stub.setErr(failErr("partner-flaky"))
 	for i := 0; i < 3; i++ {
@@ -275,7 +276,7 @@ func TestTransitionsCounterAndSlogOnCloseCycleAndFailedProbe(t *testing.T) {
 	}
 	records = logs.snapshot()
 	last := records[len(records)-1]
-	assertTransitionLog(t, last, "half_open", "open", 1)
+	assertTransitionLog(t, last, "half_open", "open", 1, 8)
 }
 
 func TestBreakerTransitionSlogHasNoPersonalData(t *testing.T) {
@@ -419,9 +420,108 @@ func TestResilienceQuoteSpanMarksShortCircuitAndCacheHit(t *testing.T) {
 	if !found {
 		t.Fatal("short-circuit resilience.quote span missing")
 	}
+
+	clock = &fakeClock{now: time.Unix(1_700_000_000, 0).UTC()}
+	store := cache.NewMemory(clock.Now)
+	hitStub := &sendingStub{quote: liveQuote()}
+	hitGroup := wiredGroup([]platform.Partner{{Name: "partner-slow"}}, hitStub, testConfig(clock))
+	cached := cachedQuoter(t, store, hitGroup, clock, 300*time.Second)
+	pSlow := platform.Partner{Name: "partner-slow"}
+	req := partnerReq("corretora-a")
+	if _, err := cached.Quote(context.Background(), pSlow, req); err != nil {
+		t.Fatalf("cache miss Quote: %v", err)
+	}
+	if _, err := cached.Quote(context.Background(), pSlow, req); err != nil {
+		t.Fatalf("cache hit Quote: %v", err)
+	}
+
+	hitFound := false
+	for _, span := range recorder.Ended() {
+		if span.Name() != "resilience.quote" {
+			continue
+		}
+		attrs := spanAttrMap(span.Attributes())
+		if attrs["partner"] == "partner-slow" && attrs["cache.result"] == "hit" {
+			hitFound = true
+			if _, ok := attrs["partner.outcome"]; ok {
+				t.Fatal("cache-hit span must omit partner.outcome")
+			}
+			if attrs["circuit_breaker.short_circuited"] != "false" {
+				t.Fatalf("cache-hit short_circuited %q, want false", attrs["circuit_breaker.short_circuited"])
+			}
+		}
+	}
+	if !hitFound {
+		t.Fatal("cache-hit resilience.quote span missing")
+	}
+
+	rootRecorder := tracetest.NewSpanRecorder()
+	rootProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rootRecorder))
+	otel.SetTracerProvider(rootProvider)
+	t.Cleanup(func() { _ = rootProvider.Shutdown(context.Background()) })
+
+	svc := quotation.NewService([]platform.Partner{pSlow}, hitGroup, quotation.WithCache(func(q quotation.Quoter) quotation.Quoter {
+		wrapped, wrapErr := NewCachedQuoter(q, store, 300*time.Second)
+		if wrapErr != nil {
+			t.Fatalf("NewCachedQuoter: %v", wrapErr)
+		}
+		wrapped.(*CachedQuoter).now = clock.Now
+		return wrapped
+	}), quotation.WithFallback())
+
+	ctx, root := otel.Tracer("test").Start(context.Background(), "POST /quotes")
+	if _, err := svc.Quote(ctx, "corretora-a", sampleRisk()); err != nil {
+		t.Fatalf("root Quote: %v", err)
+	}
+	root.End()
+
+	var rootSpan sdktrace.ReadOnlySpan
+	for _, span := range rootRecorder.Ended() {
+		if span.Name() == "POST /quotes" {
+			rootSpan = span
+		}
+	}
+	if rootSpan == nil {
+		t.Fatal("root span missing")
+	}
+	rootAttrs := spanAttrMap(rootSpan.Attributes())
+	if rootAttrs["cache.result"] != "all_hit" {
+		t.Fatalf("root cache.result %q, want all_hit", rootAttrs["cache.result"])
+	}
+	if rootAttrs["cache.hits"] != "1" {
+		t.Fatalf("root cache.hits %q, want 1", rootAttrs["cache.hits"])
+	}
+	if rootAttrs["cache.skipped"] != "false" {
+		t.Fatalf("root cache.skipped %q, want false", rootAttrs["cache.skipped"])
+	}
+	if rootAttrs["circuit_breaker.short_circuited_count"] != "0" {
+		t.Fatalf("root short_circuited_count %q, want 0", rootAttrs["circuit_breaker.short_circuited_count"])
+	}
+	if rootAttrs["quotation.outcome"] != "complete" {
+		t.Fatalf("root quotation.outcome %q, want complete", rootAttrs["quotation.outcome"])
+	}
 }
 
-func assertTransitionLog(t *testing.T, record map[string]any, from, to string, halfOpenProbes int64) {
+func spanAttrMap(attrs []attribute.KeyValue) map[string]string {
+	out := make(map[string]string, len(attrs))
+	for _, attr := range attrs {
+		switch attr.Value.Type() {
+		case attribute.BOOL:
+			if attr.Value.AsBool() {
+				out[string(attr.Key)] = "true"
+			} else {
+				out[string(attr.Key)] = "false"
+			}
+		case attribute.INT64:
+			out[string(attr.Key)] = strconv.FormatInt(attr.Value.AsInt64(), 10)
+		default:
+			out[string(attr.Key)] = attr.Value.AsString()
+		}
+	}
+	return out
+}
+
+func assertTransitionLog(t *testing.T, record map[string]any, from, to string, halfOpenProbes, callsSent int64) {
 	t.Helper()
 	if record["msg"] != "breaker_transition" {
 		t.Fatalf("msg %v, want breaker_transition", record["msg"])
@@ -438,8 +538,8 @@ func assertTransitionLog(t *testing.T, record map[string]any, from, to string, h
 	if got := asInt64(record["half_open_probes"]); got != halfOpenProbes {
 		t.Fatalf("half_open_probes %v, want %d", record["half_open_probes"], halfOpenProbes)
 	}
-	if _, ok := record["calls_sent"]; !ok {
-		t.Fatal("calls_sent missing")
+	if got := asInt64(record["calls_sent"]); got != callsSent {
+		t.Fatalf("calls_sent %v, want %d", record["calls_sent"], callsSent)
 	}
 }
 
