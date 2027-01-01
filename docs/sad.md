@@ -868,7 +868,7 @@ These figures are the same load-phase numbers as §5. They come from R1, `make d
 | Throughput | 8.0 req/s | 799.3 req/s | `docs/evidencias/before-after-report.md:39`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:481`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:515` |
 | RNF-04 all-hit p95 | no cache | 18.967 ms (n=160), against the 100 ms target | `docs/evidencias/before-after-report.md:115-118` |
 
-**QA note — RNF verdicts for the R1 load phase.** Targets are the section 3 proposals. Measured values are the evidence cited in the table above.
+**RNF verdicts for the R1 load phase.** Targets are the section 3 proposals. Measured values are the evidence cited in the table above.
 - **RNF-01: met.** Target p95 ≤ 2.5 s (`docs/sad.md:193`). Measured p95 198 ms (`docs/evidencias/before-after-report.md:36`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514`).
 - **RNF-02: met.** Target p99 ≤ 5.0 s (`docs/sad.md:194`). Measured p99 212 ms (`docs/evidencias/before-after-report.md:37`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514`).
 - **RNF-03: met.** The target is ≥ 95% HTTP 200, with complete and degraded reported separately (`docs/sad.md:195`). The run measured 200/200 successful (100%), of which 185 complete (92.5%) and 15 partial (7.5%) (`docs/evidencias/before-after-report.md:38`, `docs/evidencias/before-after-report.md:77-79`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:513`). Under RNF-03 a partial HTTP 200 counts as a success (`docs/sad.md:195`, `docs/sad.md:658`).
