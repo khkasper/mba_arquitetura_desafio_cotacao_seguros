@@ -12,7 +12,7 @@ This note points to the SAD. It does not repeat the alert expressions or the run
 
 ## Configuration
 
-`platform.LoadConfig` reads these variables (`internal/platform/config.go:61-95`, `internal/platform/config.go:179-185`):
+`platform.LoadConfig` reads these variables (`internal/platform/config.go:61-102`, `internal/platform/config.go:179-185`):
 
 | Variable | Default |
 |---|---|
@@ -26,11 +26,12 @@ This note points to the SAD. It does not repeat the alert expressions or the run
 | `CACHE_TTL_CEILING` | `300s` |
 | `REDIS_TIMEOUT` | `50ms` |
 | `REDIS_ADDR` | `localhost:6379` |
+| `PARALLEL_AGGREGATION` | `false` |
 | `OTEL_SERVICE_NAME` | `quotation-api` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` |
 | `OTEL_SDK_DISABLED` | unset, telemetry on |
 
-Compose sets `REDIS_ADDR` to `redis:6379` (`docker-compose.yml:49`). The process prints the effective values at startup (`cmd/quotation-api/main.go:67-69`).
+Compose sets `REDIS_ADDR` to `redis:6379` (`docker-compose.yml:49`) and `PARALLEL_AGGREGATION` to false unless the environment overrides it (`docker-compose.yml:50`, `internal/platform/config.go:99`). The process prints the effective values at startup, including `parallel_aggregation` (`cmd/quotation-api/main.go:67-69`). To turn parallel aggregation off, set `PARALLEL_AGGREGATION=false` and recreate `quotation-api`.
 
 ## TTL change
 

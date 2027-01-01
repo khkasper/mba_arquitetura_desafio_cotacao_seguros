@@ -17,7 +17,7 @@ The baseline called three partner insurers in sequence, with no timeout, breaker
 - Baseline: [docs/evidencias/baseline/](docs/evidencias/baseline/)
 - Operations: [docs/operations.md](docs/operations.md)
 
-Stage 3, the optional parallelization bonus, was not measured. There is no stage 3 report in `docs/evidencias/`.
+The official before/after report is stage 1 × stage 2: the baseline against R1, with resilience on and parallelization off ([docs/evidencias/before-after-report.md](docs/evidencias/before-after-report.md)). Stage 3, the optional parallelization bonus with `WithParallel` on, is a separate measurement and is still pending. There is no stage 3 report in `docs/evidencias/`.
 
 ## Measured before and after
 
@@ -44,9 +44,23 @@ make down && make reproduce   # Makefile:13-15 and Makefile:30-33
 make load        # Makefile:35-37, only when the stack is already up
 ```
 
-`make down` removes the Compose volumes (`Makefile:13-15`). `make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback only in `cmd/quotation-api/main.go:83-89`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:35-42`, `internal/quotation/service.go:48`, `internal/quotation/service.go:60`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:83-87`).
+`make down` removes the Compose volumes (`Makefile:13-15`). `make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback in `cmd/quotation-api/wiring.go:39-48`, called from `cmd/quotation-api/main.go:82`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:63-71`, `internal/quotation/service.go:75-78`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:82-88`).
 
-`WithParallel` is not implemented. There is no boot switch for it (`docs/sad.md:622`).
+`WithParallel` is implemented and off by default (`internal/quotation/service.go:84-88`, `docs/sad.md:636`). `LoadConfig` reads `PARALLEL_AGGREGATION` and treats an empty or unset value as false (`internal/platform/config.go:99`). The boot passes `WithParallel` only when that value is true (`cmd/quotation-api/wiring.go:39-48`, `cmd/quotation-api/main.go:82`). Compose defaults it to false (`docker-compose.yml:50`).
+
+Without parallelization, the official stage 2 path:
+
+```bash
+make down && make reproduce
+```
+
+With parallelization, for the pending stage 3 measurement only:
+
+```bash
+PARALLEL_AGGREGATION=true make down && make reproduce
+```
+
+For a local process, `PARALLEL_AGGREGATION=true make run`. The startup line prints `parallel_aggregation=` (`cmd/quotation-api/main.go:67-69`). To roll back, set `PARALLEL_AGGREGATION=false` and recreate the container.
 
 To reproduce the after measurement:
 
@@ -128,9 +142,9 @@ sum by (partner, from, to) (circuit_breaker_transitions_total{partner="partner-f
 
 ## Implemented and proposed
 
-Implemented in the PoC: partner timeout, circuit breaker, Redis cache, fallback, configuration, and the metrics above.
+Implemented in the PoC: partner timeout, circuit breaker, Redis cache, fallback, configuration, the metrics above, and `WithParallel` (off by default).
 
-Still a proposal in the SAD: Azure hosting, the WORM audit store, and disaster recovery. `WithParallel` is not in the code.
+Still a proposal in the SAD: Azure hosting, the WORM audit store, and disaster recovery.
 
 ## Tests
 
@@ -156,9 +170,9 @@ The saved evidence run is [docs/evidencias/make-test.txt](docs/evidencias/make-t
 - The DR partner-egress path is not verified.
 - The WORM and Object Replication test is not done.
 - `WithCache` and `WithFallback` are off unless `cmd/quotation-api/main.go` enables them.
-- `WithParallel` is not implemented.
+- `WithParallel` is off unless `PARALLEL_AGGREGATION` is true. Stage 3 is not measured yet.
 - The breaker lives in the memory of each process.
-- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:692`).
+- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:706`).
 
 ## What would be done differently
 
