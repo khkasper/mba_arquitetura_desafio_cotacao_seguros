@@ -1,6 +1,6 @@
 # Solution Architecture Document (SAD) — Insurance Quotation Platform
 
-- **Status:** Gate draft (Sections 1–8 drafted; Section 8 cost figures await the measured hit rate, plan #26)
+- **Status:** Gate draft (Sections 1–8 drafted). Open items: the Brazil Southeast allowlist, the unverified DR partner-egress path, the WORM immutability and Object Replication test, and the definition of done (DoD) reviews.
 - **Date:** 2026-12-31
 - **Target repository:** `khkasper/mba_arquitetura_desafio_cotacao_seguros`
 - **Baseline reference:** Commit `cbc3c1e` (`docs/evidencias/baseline/README.md`, measured 2026-12-31)
@@ -594,7 +594,7 @@ Because breaker state lives in process memory (zero external coordination depend
   - **Retention (SUSEP, 5 years):** Append-only object storage with locked WORM immutability policies provides verifiable non-rewritable storage for an estimated **31.68 to 63.36 GB/year** (**158.4 to 316.8 GB** over 5 years; **316.8 to 633.6 GB** with the DR copy), based on **ASSUMPTION A-02** (1–2 KB per audit record × 2,640,000 quotes/month).
   - **Residency (LGPD):** Keeping both active and DR regions in Brazil is declared as **ASSUMPTION A-03** (LGPD does not mandate general data residency, but regulates international transfers under Art. 33). Staying in-country avoids international transfer clauses.
   - **Segregation (Multi-tenancy):** Per-tenant logical isolation in cache keys (§4.4), audit record partitioning/prefixes by `X-Tenant-Id`, and tenant-free telemetry labels (§3.2, RNF-05) are enforced uniformly without operating dedicated per-tenant hardware.
-- **Cost reference (§8):** Itemized Azure infrastructure totals **USD 388.47–415.04/month** (**R$ 2,198.74–2,403.08/month** at PTAX R$ 5.66–5.79, **ASSUMPTION A-04**); with estimated operations (**R$ 4,233–8,396/month**), it is substantially below the equivalent two-site on-premise estimate of **R$ 15,500–43,000/month** (**ASSUMPTION** without vendor quotes, §8.5–8.6).
+- **Cost reference (§8):** Itemized Azure infrastructure totals **USD 388.46–415.03/month** (**R$ 2,198.68–2,403.02/month** at PTAX R$ 5.66–5.79, **ASSUMPTION A-04**); with estimated operations (**R$ 4,233–8,395/month**), it is substantially below the equivalent two-site on-premise estimate of **R$ 15,500–43,000/month** (**ASSUMPTION** without vendor quotes, §8.5–8.6).
 - **Discarded alternatives:**
   - **On-premise:** Higher estimated monthly TCO (R$ 15,500–43,000/month), higher operational burden for 5-year WORM and dual-site DR, and upfront hardware depreciation. Reversal trigger: if real vendor quotes place equivalent on-premise below **~R$ 8,400/month**, this hosting decision is revisited (§8.6).
   - **Hybrid:** Dismissed on qualitative grounds. It combines both cost bases — the on-premise estimate of R$ 15,500–43,000/month and the cloud infrastructure — plus integration costs (VPN or egress, dual runbooks, and two operational models). No separate hybrid quote was prepared.
@@ -623,7 +623,7 @@ The local PoC runs in Docker Compose. `quotation-api` is the Compose service tha
 
 **Breaker library.** The breaker is the in-house implementation in `internal/resilience`. `go.mod` has no circuit-breaker dependency (`go.mod:5-14`). The in-house machine is used because the tests inject the clock and assert the three states directly (§4.3). `sony/gobreaker` was discarded in §4.3.
 
-**Implemented slice and proposal.** Timeout, breaker, cache, fallback, configuration, base OpenTelemetry, and business telemetry are in the current code. `WithParallel`, the Azure hosting resources, and the WORM audit store remain proposals. The after-load evidence is **planned** (plan #26). Only the baseline is recorded (`docs/evidencias/baseline/README.md`).
+**Implemented slice and proposal.** Timeout, breaker, cache, fallback, configuration, base OpenTelemetry, and business telemetry are in the current code. `WithParallel`, the Azure hosting resources, and the WORM audit store remain proposals. The official after-load measurement is R1 on commit `c881f64`, with defaults, 200 requests and 50 in flight (`docs/evidencias/before-after-report.md:12-21`, `docs/evidencias/after-commit.txt:1`). Load-phase results, identical to §8: p95 8.01 s → 198 ms, p99 8.03 s → 212 ms, HTTP 200 120/200 (60%) → 200/200 successful (100%), of which 185 complete (92.5%) and 15 partial (7.5%), and throughput 8.0 → 799.3 req/s (`docs/evidencias/before-after-report.md:36-39`, `docs/evidencias/before-after-report.md:71-78`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:512-515`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:478-481`). RNF-04 all-hit p95 is 18.967 ms (n=160), within the 100 ms target (`docs/evidencias/before-after-report.md:115-118`).
 
 ### 5.3 Verification, Tests, and Evidence Matrix
 
@@ -640,7 +640,7 @@ Breaker tests advance a fake clock and do not sleep (`internal/resilience/breake
 | Business telemetry | `internal/resilience/telemetry_test.go`: `TestGaugePublishesRecordedStateAndStaysOpenAfterTimeout`, `TestTransitionsCounterAndSlogOnCloseCycleAndFailedProbe`, `TestBreakerTransitionSlogHasNoPersonalData`, `TestCanceledCallIsRecordedAsCanceledNotFailure`, `TestCacheHitMissAndErrorMetrics`, `TestResilienceQuoteSpanMarksShortCircuitAndCacheHit`. `internal/quotation/telemetry_test.go`: `TestDegradedCounterOnPartial200AndRefused503`, `TestCanceledClientKeeps502AndIsNotADegradedOrCompleteResponse`. `internal/quotation/root_span_test.go`: `TestRootCacheSkippedWhenTenantContainsColon`, `TestCanceledRequestOmitsQuotationOutcomeOnRootSpan`. `cmd/quotation-api/wiring_test.go`: `TestWireResilienceTelemetryInitializesBootSeriesAndCountsTransitions`. `internal/resilience/bind_breaker_state_test.go`: `TestBindBreakerStateRegistersOncePerPartner`. |
 | Parallel aggregation | **Planned.** `internal/quotation/service_test.go`: `TestQuoteCallsThePartnersSerially` still requires the serial path. |
 
-Evidence today is the baseline under `docs/evidencias/baseline/` (`docs/evidencias/baseline/README.md`). The after run, with cache and fallback enabled, is **planned** (plan #26).
+Evidence today includes the baseline under `docs/evidencias/baseline/` (`docs/evidencias/baseline/README.md`) and the R1 after run on `c881f64` (`docs/evidencias/before-after-report.md:12-21`). The same load-phase numbers are repeated in §8: p95 198 ms, p99 212 ms, HTTP 200 200/200 successful (100%), of which 185 complete (92.5%) and 15 partial (7.5%), throughput 799.3 req/s, and RNF-04 all-hit p95 18.967 ms (n=160) (`docs/evidencias/before-after-report.md:36-39`, `docs/evidencias/before-after-report.md:71-78`, `docs/evidencias/before-after-report.md:115-116`).
 
 ---
 
@@ -650,7 +650,7 @@ Business metrics named in §4.3 are implemented and exported by the current code
 
 ### 6.1 Alerts
 
-Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. Each partner-alert volume guard uses the same outcome set as that alert's denominator, so canceled calls do not satisfy the guard. With no traffic the ratio is absent or NaN and the alert does not fire. The expressions below are the deployable PromQL; copy them from the fenced blocks, not from a rendered table.
+Exactly three alerts are defined. Each has a metric expression, a numeric threshold, a range window, a `for` duration, a severity, a linked SLO, and an action. The `job="quotation-api"` matcher is the scrape job in `deploy/prometheus/prometheus.yml:16`. **Design decision:** a ratio alert also requires a minimum volume of `0.1` requests per second, so a handful of calls cannot page. Each partner-alert volume guard uses the same outcome set as that alert's denominator, so canceled calls do not satisfy the guard. With no traffic the ratio is absent or NaN and the alert does not fire. Each expression below is in its own fenced block so it can be copied as one query.
 
 | Alert | Metric expression | Threshold | Window | Severity | Linked SLO | Action |
 |---|---|---|---|---|---|---|
@@ -658,16 +658,23 @@ Exactly three alerts are defined. Each has a metric expression, a numeric thresh
 | **QuoteAvailabilityBurn** | Refused-response ratio, with the volume guard below. The counter is implemented (`internal/quotation/telemetry.go:42-58`). `for: 5m`. **Design decision:** `for: 5m` and the `0.1` volume guard. `partial` is an HTTP 200 degraded response and stays inside the useful responses. Client cancellations are excluded from the availability SLI (§4.2, §4.5) and are not `outcome="refused"`: a canceled request returns before `RecordQuotationResponse` (`internal/quotation/service.go:91-93`; `README.md:400`). | Refused ratio `> 0.05`, held for 5 min | 5 min rate, `for: 5m` | page | RNF-03: at least 95% HTTP 200 under the standard load | Check whether all three partners are failing. If a breaker is open, follow §6.2. If refusals rise and no breaker is open, check partner timeouts and Redis, then escalate to the operations owner. |
 | **PartnerTimeoutRatioHigh** | Timeout ratio of completed partner calls, with the volume guard below. The counter is implemented (`internal/resilience/metrics.go:55-62`). `for: 10m`. **Design decision:** threshold `0.05` and `for: 10m`. | Timeout ratio `> 0.05`, held for 10 min | 5 min rate, `for: 10m` | warning | Partner calls stay inside the 2.5 s client timeout (§4.2) | Identify the partner from the `partner` label. If the timeout ratio stays above `0.05`, treat it as partner degradation and watch the breaker |
 
+PartnerBreakerOpen, `for: 5m`:
+
 ```promql
-# PartnerBreakerOpen, for: 5m
 (sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="rejected"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m]))) > 0.5
 and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome!="canceled"}[5m])) > 0.1
+```
 
-# QuoteAvailabilityBurn, for: 5m
+QuoteAvailabilityBurn, `for: 5m`:
+
+```promql
 (sum(rate(quotation_responses_total{job="quotation-api",outcome="refused"}[5m])) / sum(rate(quotation_responses_total{job="quotation-api"}[5m]))) > 0.05
 and sum(rate(quotation_responses_total{job="quotation-api"}[5m])) > 0.1
+```
 
-# PartnerTimeoutRatioHigh, for: 10m
+PartnerTimeoutRatioHigh, `for: 10m`:
+
+```promql
 (sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome="timeout"}[5m])) / sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m]))) > 0.05
 and sum by (partner) (rate(partner_requests_total{job="quotation-api",outcome=~"success|error|timeout"}[5m])) > 0.1
 ```
@@ -681,6 +688,8 @@ Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `
 **Parallelization.** `WithParallel` is not in the current code. Each quote sends one call to each partner, so `partner-degrading` receives one call from that request. Its latency is the configured base plus jitter, plus degradation from the in-flight count (`cmd/partner-mock/behavior.go:47-62`). Degradation starts only after more than 5 in-flight calls and adds 300 ms per extra call, up to a 6000 ms cap (`cmd/partner-mock/behavior.go:54-62`, `cmd/partner-mock/config.go:107-109`, `docker-compose.yml:191-195`). If `WithParallel` is enabled later, more quote requests can overlap, so the in-flight count seen by `partner-degrading` rises (§4.6, L1). The operator then watches PartnerTimeoutRatioHigh for `partner-degrading` and the refused ratio. The thresholds above stay the sequential-path thresholds until a measured parallel run changes them.
 
 **Breaker evidence order.** Collect the official breaker evidence first with `make down && make reproduce` (`Makefile:31-33`), using the delivery defaults, with cache and fallback enabled (`cmd/quotation-api/main.go:82`, `cmd/quotation-api/main.go:83-88`, `cmd/quotation-api/main.go:89`). If that run shows the short-circuited trace and the closed → open → half-open → closed step, it is the official evidence. The open-time caption must say that the measured time includes the wait until the next admitted call and is not the 10 s parameter. Only if that run does not show the step, and only in the disposable local Compose environment, run `docker compose exec redis redis-cli FLUSHDB` and then `make load` (`Makefile:36-37`) without `make down` in between. Declare that second round with the command, the artifact, and the caption, and state that the warm cache hid the flaky partner. The evidence uses the default partner profiles, and `make smoke` stays green (`README.md:412`). This `FLUSHDB` is not an incident action.
+
+**Official breaker evidence for this delivery.** The warm cache hid the partner in R1, which is why R2, after `FLUSHDB`, is the official breaker evidence, as the declaration rule above requires (`docs/evidencias/README.md:47`, `docs/evidencias/breaker-partner-flaky.md:3-6`). R1 (`make down && make reproduce`) opened the partner-flaky breaker once and showed no short circuit and no full step (`docs/evidencias/breaker-partner-flaky.md:8-20`, `docs/evidencias/README.md:34-38`). The official breaker evidence is therefore the declared R2 run: `FLUSHDB` on Redis only, then `make load`, started 36 s after R1 ended, with no `make down` in between (`docs/evidencias/README.md:32-49`, `docs/evidencias/after-r1/run-times.txt:2`, `docs/evidencias/after-r2/run-times.txt:1`). The measured open time is 55.698 s. That interval includes the wait until the next admitted call, so it is not the 10 s `BREAKER_OPEN_DURATION` parameter (`docs/evidencias/breaker-partner-flaky.md:71`, `docs/evidencias/after-r2/open-durations.txt:2`). The half-open interval lasted 0.162 s (`docs/evidencias/breaker-partner-flaky.md:71`, `docs/evidencias/README.md:28`). R2 recorded 165 short-circuits (`docs/evidencias/breaker-partner-flaky.md:53-55`, `docs/evidencias/README.md:49`). The breaker chart window was about 95 s (08:57:26 to 08:59:01 America/Sao_Paulo), not 5 min. That shorter window is an accepted declared deviation (`docs/evidencias/breaker-partner-flaky.md:32`).
 
 ### 6.2 Runbook: partner breaker open
 
@@ -730,9 +739,9 @@ Mandatory breaker panels: `circuit_breaker_state{partner="partner-flaky"}` and `
 This section is a production proposal. The local PoC implements the behaviors that recovery depends on, and those behaviors are cited below. Cloud resources stay proposals.
 
 - **Redis is a cache only.** A successful quote is stored with TTL `min(ceiling, valid_for_seconds)` (`internal/resilience/cache.go:145-147`, `internal/resilience/cache.go:169-178`). A GET failure is a miss, and a SET failure does not change the response (`internal/resilience/cache.go:119`, `internal/resilience/cache.go:164-165`). The local Redis runs with persistence off (`docker-compose.yml:140-142`). There is no quote state to restore after Redis loss or failover. The cache warms from new partner responses.
-- **Cold cache after failover.** Until the cache refills, partner load returns toward the uncached rate. The production hit rate is the requote assumption **A-01**: 30% of quotes from the same broker repeat the same normalized risk within the default 300 s ceiling (§1.4). The ~98% synthetic load hit rate is excluded (§3.2). Warming takes at most that ceiling, because an entry expires at `min(ceiling, valid_for_seconds)`.
+- **Cold cache after failover.** Until the cache refills, partner load returns toward the uncached rate. The production hit rate is the requote assumption **A-01**: 30% of quotes from the same broker repeat the same normalized risk within the default 300 s ceiling (§1.4). The ~98% synthetic load hit rate is excluded (§3.2). The cache refills on demand as quotes miss. The hit rate is expected to approach A-01 as the same risks repeat. An entry remains for at most `min(ceiling, valid_for_seconds)` and then has to be fetched again.
 - **Breakers start closed.** Each replica holds one in-memory breaker per partner (§4.9). `NewBreaker` starts in `closed` (`internal/resilience/breaker.go:52-59`). A restarted or failed-over `quotation-api` process therefore starts with closed breakers. The first calls reach the partners until three consecutive failures open that replica's breaker (§4.3).
-- **Configuration comes from the environment.** `main.go` loads `platform.Config` from the process environment (`cmd/quotation-api/main.go:37`, `internal/platform/config.go:61-96`). The frozen variables include `PARTNER_TIMEOUT`, `BREAKER_FAILURE_THRESHOLD`, `BREAKER_OPEN_DURATION`, `BREAKER_HALF_OPEN_PROBES`, `CACHE_TTL_CEILING`, `REDIS_TIMEOUT`, and `REDIS_ADDR` (§4.2). A DR replica must receive the same values. The startup line prints the effective configuration (`cmd/quotation-api/main.go:67-69`).
+- **Configuration comes from the environment.** `main.go` loads `platform.Config` from the process environment (`cmd/quotation-api/main.go:37`, `internal/platform/config.go:61-96`). The frozen resilience variables are `PARTNER_TIMEOUT`, `BREAKER_FAILURE_THRESHOLD`, `BREAKER_OPEN_DURATION`, `BREAKER_HALF_OPEN_PROBES`, `CACHE_TTL_CEILING`, and `REDIS_TIMEOUT` (§4.2). A DR replica must receive those same values, and `TENANTS` must match the active region so the same brokers are accepted (`internal/platform/config.go:68`). `REDIS_ADDR` and `OTEL_EXPORTER_OTLP_ENDPOINT` are environment-specific: the Brazil Southeast replica uses that region's Redis and collector (`docker-compose.yml:48-49`, `internal/platform/config.go:182`). The startup line prints the effective configuration (`cmd/quotation-api/main.go:67-69`).
 - **Consistency with §3 and §6.** RF-03 and §7.3 keep the 5-year WORM audit. RF-06 and §7.5 keep HTTP 200 with a `degraded` block when one partner is unavailable. The default cache ceiling remains 300 s, the partner timeout remains 2.5 s, and the Redis timeout remains 50 ms (§4.2, §6.3). Section 6 already treats a process recreate as resetting in-memory breakers to closed.
 
 ### 7.1 Reference Topology (Proposal)
@@ -743,7 +752,7 @@ All cloud resources in this section are **production design proposals**, not pro
 - **DR region (pilot light):** **Azure Brazil Southeast** (Rio de Janeiro), **no availability zones** — pre-provisioned immutable WORM audit copy, replicated configuration/secrets/IaC/container images; compute, Redis, and observability scale up only during disaster failover or DR tests.
 - **Open external items.** These checks are not done. DR must not be treated as ready until each one is closed.
   - **Open — Brazil Southeast access:** Brazil Southeast requires a Microsoft support ticket allowlist per subscription, validated by Microsoft engineering. This process dependency is still open.
-  - **Open — partner egress during DR:** Azure Container Apps and NAT Gateway are not listed in Brazil Southeast. The pilot light therefore uses **VM or AKS** for `quotation-api`, and outbound traffic to partner insurers uses **Azure Firewall**, a **Standard Load Balancer outbound rule**, or a **public IP on the VM**. That DR egress path has not been verified against the partner insurers.
+  - **Open — partner egress during DR:** Azure Container Apps and NAT Gateway are not listed in Brazil Southeast. The pilot light therefore uses **VM or AKS** for `quotation-api`, and outbound traffic to partner insurers uses **Azure Firewall**, a **Standard Load Balancer outbound rule**, or a **public IP on the VM**. That DR egress path has not been verified against the partner insurers. §8.7 prices only the internet-bandwidth premise. Azure Firewall or NAT, Load Balancer, and public IP costs in the DR region during failover are not priced there and stay with the pilot-light and open items.
   - **Service availability in DR:** The VM or AKS, firewall, load-balancer outbound, and public-IP options above are the recorded DR hosting choice. They remain a **proposal**.
   - **Cross-region audit replication:** Because Brazil South's default Azure paired region is South Central US (outside Brazil), replication to Brazil Southeast uses **custom-configured Object Replication** (not GRS). Object Replication requires **Blob versioning** on both accounts and **Change Feed** on the source; priority replication covers 99% of objects within **15 minutes**.
   - **Open — WORM immutability test:** The DR copy can carry its own WORM immutability policy **only if the audit trail is strictly append-only** (new blobs only, no overwrites, no deletion replication). The policy must be configured and **locked** on the destination account. The combined Object Replication + locked immutability flow has not been tested, so this item stays open.
@@ -752,7 +761,7 @@ All cloud resources in this section are **production design proposals**, not pro
 
 | Data Class | RPO | RTO | Justification |
 |---|---|---|---|
-| **Audit trail** (SUSEP, 5 years, non-rewritable) | Local: **0** (synchronous write to WORM before responding). Regional: **≤ 15 min** (with replication lag alert) | **≤ 4 h** on full region loss | Losing audit records is a regulatory violation (`docs/guia-sad.md`). Regional 15 min RPO relies on Object Replication priority SLA (99% within 15 min). |
+| **Audit trail** (SUSEP, 5 years, non-rewritable) | Local: **0** (synchronous write to WORM before responding). Regional: **design target ≤ 15 min for 99% of objects** (priority replication; the remaining objects are reconciled after the source region recovers, and only if those source objects still exist). The replication-lag alert is a production proposal, not one of the three alerts in §6.1. | **≤ 4 h** on full region loss | Losing audit records is a regulatory violation (`docs/guia-sad.md`). The 15 min figure is the Object Replication priority target for 99% of objects, not a guarantee for every object. |
 | **Redis cache** | **Full loss acceptable** (ephemeral, reconstructible) | **≤ 5 min** on replica failover; **≤ 15 min** on total loss (API fails open to partners) | Cache loss impacts cost and latency, not compliance. No cross-region replication and no disk snapshots (RDB/AOF) so the cache TTL `min(ceiling, valid_for_seconds)`, with default ceiling 300 s, remains the strict LGPD disposal boundary. |
 | **Configuration & secrets** | **Last commit** / last replicated secret version | **≤ 4 h** | Stored in Git repository and replicated secret store (Key Vault) in DR region. |
 | **Telemetry (metrics & traces)** | **Loss acceptable** in affected zone/region | **≤ 4 h** | Operational data, not business or regulatory data. |
@@ -775,7 +784,7 @@ All cloud resources in this section are **production design proposals**, not pro
 1. **Detection:** Redis health check fails and cache error/miss metrics spike.
 2. **Immediate behavior:** `quotation-api` treats Redis failures as cache misses (fail-open, 50 ms client timeout, **A-05**) and routes requests directly to the per-partner circuit breakers (§4.4).
 3. **Impact:** Cache hit rate drops to 0% (partner cost temporarily returns to R$ 316,800/month run rate); cold-cache burst can saturate `partner-degrading` (**L1**, §4.8), triggering 2.5 s timeouts and degraded HTTP 200 responses. **Which effect comes first:** the extra partner cost starts on the first uncached quote, because every miss is a paid partner call. Pushing `partner-degrading` past 5 concurrent calls comes later, and only if the cold-cache burst is large enough to exceed that concurrency (L1, `docker-compose.yml:191-195`).
-4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically).
+4. **Recovery:** Managed Redis fails over to its zone-2 replica (**RTO ≤ 5 min**), or a clean Redis instance is provisioned (**RTO ≤ 15 min**) with no data restoration needed (cache warms organically). In the local Compose stack, start Redis again with `docker compose up -d --no-deps redis`, then run `docker compose exec redis redis-cli ping`. The cache is empty after that restart, because local Redis has no persistence (`docker-compose.yml:140-142`).
 5. **Degraded-mode cost:** With the cache unavailable, partner queries return to the uncached run rate of **R$ 14,400/day** (`README.md:600`). A 15-minute total loss, at a uniform share of that daily volume, costs up to **R$ 150** in partner queries (15/1,440 × R$ 14,400). The monthly run rate while the cache stays down is **R$ 316,800**.
 6. **What degrades and what stops:** Quoting continues. What degrades is latency and partner cost, and a cold-cache burst can produce partial responses when `partner-degrading` saturates. What stops is cache service: Redis GETs and SETs fail until Redis returns. Quote serving itself does not stop.
 
@@ -795,10 +804,10 @@ All cloud resources in this section are **production design proposals**, not pro
   1. Declare regional disaster and execute IaC to spin up `quotation-api` (VM or AKS), fresh Redis, and observability stack in **Brazil Southeast** using replicated container images and Key Vault secrets (**RTO ≤ 4 h**).
   2. Verify outbound partner connectivity via Azure Firewall / Standard LB outbound rule / public IP and confirm audit writes to the local locked WORM account.
   3. Switch DNS / Traffic Manager failover to Brazil Southeast.
-  4. Reconcile any audit gap (up to **RPO ≤ 15 min** from Object Replication lag) once Brazil South recovers.
-- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Over the ≤ 4 h RTO, that cold-cache window costs up to **R$ 2,400**. The steady hit rate assumed after the cache warms is **A-01** (30% requote within 300 s), not the synthetic load hit rate. Breakers on the new replicas start closed (`internal/resilience/breaker.go:52-59`).
+  4. Reconcile any audit gap once Brazil South recovers. The regional design target is 99% of objects within 15 min. Reconciliation covers the rest only if the source objects still exist.
+- **Degraded-mode cost:** A zone loss that keeps Redis available after failover (≤ 5 min) does not by itself remove the cache. If the cache is unavailable for those 5 minutes, uncached partner queries cost up to **R$ 50** (5/1,440 × R$ 14,400). A full region loss starts Brazil Southeast with a cold cache, so partner queries are all paid, up to **R$ 14,400/day**, until the cache warms. Quoting in Brazil South stops until DNS switches, so the cold cache receives traffic only after failover. Charging the uncached rate across the whole ≤ 4 h RTO gives a conservative upper bound of **R$ 2,400**, not a measurement of the warm-up alone. The steady hit rate assumed after the cache warms is **A-01** (30% requote within 300 s), not the synthetic load hit rate. Breakers on the new replicas start closed (`internal/resilience/breaker.go:52-59`).
 - **What degrades and what stops:** On a single zone loss, quoting continues on the surviving replica; what stops is traffic to the failed zone, and Redis may degrade for up to 5 minutes during failover. On a full region loss, quoting in Brazil South stops until failover completes (RTO ≤ 4 h). After failover, quoting resumes in Brazil Southeast; what degrades is cost and latency while the new cache is cold.
-- **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**, plus up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
+- **Combined failover peak:** Cold cache, all queries paid, up to **R$ 14,400/day**. New replicas start with closed breakers, so the first calls are ordinary partner calls. After three consecutive failures, half-open probing can add up to **6 probes** against `partner-degrading`'s limit of 5 concurrent calls (3 probes per replica × 2 replicas).
 
 ### 7.7 Production Deployment Diagram (Proposal)
 
@@ -847,6 +856,25 @@ flowchart LR
 
 ## 8. Technologies, Costs, and Personnel (TCO)
 
+### 8.0 Measured after results (stage 2, R1)
+
+These figures are the same load-phase numbers as §5. They come from R1, `make down && make reproduce`, on commit `c881f64`, with defaults, 200 requests and 50 in flight (`docs/evidencias/before-after-report.md:12-21`, `docs/evidencias/after-commit.txt:1`, `docs/evidencias/after-r1/effective-config.txt:2`). Stage 2 is this delivery with cache, breaker and fallback on, and parallelization off. Stage 3, the optional parallelization bonus, has no measured numbers in this evidence set (`docs/evidencias/before-after-report.md:8-10`).
+
+| Metric | Before (stage 1) | After (stage 2, R1) | Source |
+|---|---|---|---|
+| p95 | 8.01 s | 198 ms | `docs/evidencias/before-after-report.md:36`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:480`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514` |
+| p99 | 8.03 s | 212 ms | `docs/evidencias/before-after-report.md:37`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:480`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514` |
+| HTTP 200 | 120/200 (60%) | 200/200 successful (100%), of which 185 complete (92.5%) and 15 partial (7.5%) | `docs/evidencias/before-after-report.md:38`, `docs/evidencias/before-after-report.md:71-79`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:479`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:513` |
+| Throughput | 8.0 req/s | 799.3 req/s | `docs/evidencias/before-after-report.md:39`, `docs/evidencias/baseline/make-down-and-reproduce-before.txt:481`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:515` |
+| RNF-04 all-hit p95 | no cache | 18.967 ms (n=160), against the 100 ms target | `docs/evidencias/before-after-report.md:115-118` |
+
+**RNF verdicts for the R1 load phase.** Targets are the section 3 proposals. Measured values are the evidence cited in the table above.
+- **RNF-01: met.** Target p95 ≤ 2.5 s (`docs/sad.md:193`). Measured p95 198 ms (`docs/evidencias/before-after-report.md:36`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514`).
+- **RNF-02: met.** Target p99 ≤ 5.0 s (`docs/sad.md:194`). Measured p99 212 ms (`docs/evidencias/before-after-report.md:37`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:514`).
+- **RNF-03: met.** The target is ≥ 95% HTTP 200, with complete and degraded reported separately (`docs/sad.md:195`). The run measured 200/200 successful (100%), of which 185 complete (92.5%) and 15 partial (7.5%) (`docs/evidencias/before-after-report.md:38`, `docs/evidencias/before-after-report.md:77-79`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:513`). Under RNF-03 a partial HTTP 200 counts as a success (`docs/sad.md:195`, `docs/sad.md:658`).
+
+The production cost basis below keeps the A-01 30% requote premise. The load test repeats five identical risks, so its near-total hit rate is a lab artifact and is not used for cost (`docs/evidencias/README.md:29`, `docs/evidencias/before-after-report.md:4`).
+
 ### 8.1 Volume, Partner Pricing, and Exchange Rate Assumptions
 
 | Assumption | Value | Source |
@@ -875,6 +903,14 @@ Formula: `Monthly partner cost = R$ 316,800 × (1 − h)`.
 | **Base assumption (A-01)** | **30%** | **5,544,000** | **R$ 221,760** | **R$ 95,040** | **14.4%** | **33.6%** |
 | High sensitivity | 40% | 4,752,000 | R$ 190,080 | R$ 126,720 | 19.2% | 28.8% |
 
+**Lab-rate sensitivity, not used for cost.** R1 recorded 573 cache hits out of 630 cache lookups, a measured lab hit rate of 573/630 = 90.95% (`docs/evidencias/after-r1/prom-instant-cache_requests_total.json:21`, `docs/evidencias/after-r1/prom-instant-cache_requests_total.json:39`, `docs/evidencias/after-r1/prom-instant-cache_requests_total.json:57`, `docs/evidencias/after-r1/prom-instant-cache_requests_total.json:75`, `docs/evidencias/after-r1/prom-instant-cache_requests_total.json:93`, `docs/evidencias/after-r1/prom-instant-cache_requests_total.json:111`). The chart caption rounds the warmed rate to about 0.98 for partner-slow and partner-degrading and about 0.78 for partner-flaky (`docs/evidencias/README.md:29`). The row below uses the cumulative counters, because they are the recorded counts. It is a sensitivity check only.
+
+| Scenario | Hit rate | Partner queries / month | Monthly partner cost | Monthly savings vs. today |
+|---|---:|---:|---:|---:|
+| Today | 0% | 7,920,000 | R$ 316,800 | R$ 0 |
+| Production premise (A-01) | 30% | 5,544,000 | R$ 221,760 | R$ 95,040 |
+| Lab artifact, not used for cost | 90.95% (573/630) | 716,571.43 | R$ 28,662.86 | R$ 288,137.14 |
+
 ### 8.3 Cloud Infrastructure — Azure (Brazil South Active, Brazil Southeast Pilot Light) [Proposal]
 
 Public on-demand retail prices consulted on **2026-12-31** via the Azure Retail Prices API (`https://prices.azure.com/api/retail/prices`) for `brazilsouth` and `brazilsoutheast`, 730 hours/month.
@@ -883,7 +919,7 @@ Public on-demand retail prices consulted on **2026-12-31** via the Azure Retail 
 |---|---:|---|
 | 2 × B2als_v2 VMs (`quotation-api`, 2 AZs) | 88.33 | Brazil South, Linux on-demand |
 | 2 × E4 LRS OS disks | 8.96 | Brazil South |
-| Azure Managed Redis B1, 2 nodes (primary + replica) | 65.70 | Brazil South, zone-redundant |
+| Azure Managed Redis B1, 2 nodes (primary + replica) | 65.70 | Brazil South, zone-redundant. Memory estimate below. |
 | Standard Load Balancer | 18.25 | Brazil South |
 | Load Balancer public IP | 3.65 | Brazil South |
 | 2 × NAT Gateways (egress to partners) | 65.70 | Brazil South |
@@ -897,21 +933,23 @@ Public on-demand retail prices consulted on **2026-12-31** via the Azure Retail 
 | Log ingestion (**ASSUMPTION** 1–2 KB per quote) | 12.14 – 24.29 | 2.64M quotes/month |
 | Audit WORM writes, 1 object/quote (ZRS 23.10 + replication read 1.48 + DR write 24.02) | 48.60 | Synchronous RPO = 0 (§7.2) |
 | Cross-region replication transfer | 0.42 – 0.84 | Brazil South → Brazil Southeast |
-| **Monthly subtotal (excluding cumulative storage)** | **387.47 – 400.04** | Sum of lines above |
+| **Monthly subtotal (excluding cumulative storage)** | **387.46 – 400.03** | Sum of the displayed line items |
 | Inter-zone, partner egress, and NAT data processing (**ASSUMPTION** range, unmeasured volume) | 1.00 – 15.00 | Unmeasured egress band |
-| **Monthly subtotal (with traffic)** | **388.47 – 415.04** | Sum |
-| **In BRL (exchange rate ASSUMPTION A-04: R$ 5.66–5.79)** | **R$ 2,198.74 – R$ 2,403.08** | Calculation |
+| **Monthly subtotal (with traffic)** | **388.46 – 415.03** | Sum |
+| **In BRL (exchange rate ASSUMPTION A-04: R$ 5.66–5.79)** | **R$ 2,198.68 – R$ 2,403.02** | 388.46 × 5.66 = 2,198.6836, rounded to R$ 2,198.68; 415.03 × 5.79 = 2,403.0237, rounded to R$ 2,403.02 |
 
 #### 1-Year and 5-Year Cumulative Cloud Cost
 
 | Horizon | Cumulative Storage (Active + DR, USD) | Steady-State Subtotal (USD) | Pilot Light Tests, 8 h/year (USD) | Total (USD) | Total (BRL, A-04) |
 |---|---:|---:|---:|---:|---:|
-| **Year 1** | 17.12 – 34.24 | 4,649.64 – 4,800.48 | 3.73 | **4,670 – 4,839** | **R$ 26,432 – R$ 28,018** |
-| **Year 5** | 401.62 – 803.24 | 23,248.20 – 24,002.40 | 18.65 | **23,668 – 24,824** | **R$ 133,961 – R$ 143,731** |
+| **Year 1** | 17.12 – 34.24 | 4,649.52 – 4,800.36 | 3.73 | **4,670.37 – 4,838.33** | **R$ 26,434 – R$ 28,014** |
+| **Year 5** | 401.62 – 803.24 | 23,247.60 – 24,001.80 | 18.65 | **23,667.87 – 24,823.69** | **R$ 133,960 – R$ 143,729** |
 
-- **Cumulative totals and traffic:** The Year 1 and Year 5 totals above use the steady-state subtotal **excluding** the USD 1.00–15.00/month traffic range (387.47–400.04 × 12 and × 60, plus storage and pilot-light tests). They do not include that traffic band.
-- **Capacity:** Capacity per instance was not measured.
-- **Pilot light (separated):** Running 2 DR tests/year × 4 h = 8 h/year of standby compute/Redis in Brazil Southeast adds **USD 3.73/year** (**USD 18.65** over 5 years). DR partner egress (Firewall / LB outbound / public IP) is excluded from steady state because it runs only during DR activation/tests (tracked as an open pricing item).
+- **Cumulative totals and traffic:** The Year 1 and Year 5 totals above use the steady-state subtotal **excluding** the USD 1.00–15.00/month traffic range (387.46–400.03 × 12 and × 60, plus storage and pilot-light tests). They do not include that traffic band. USD totals are the unrounded sums. BRL totals convert those unrounded USD totals at A-04 and round only the final real: Year 1 is 4,670.37 × 5.66 = 26,434.29 and 4,838.33 × 5.79 = 28,013.93; Year 5 is 23,667.87 × 5.66 = 133,960.14 and 24,823.69 × 5.79 = 143,729.17.
+- **Redis B1 memory estimate.** This is an estimate, not a measured Redis `used_memory`. The cache stores one entry per tenant, partner, and risk (`docs/sad.md:408`). The Compose allowlist has 2 tenants (`docker-compose.yml:44`, `README.md:697`), and each quote calls 3 partners. At 120,000 quotes per business day and a 300 s TTL ceiling, an upper bound that treats every partner lookup inside one TTL window as a new entry is 120,000 × 3 × 300 / 86,400 = **1,250 entries**. The 2 tenants do not multiply that bound, because the 120,000 quotes are the total volume and each quote belongs to one tenant. Peak traffic is not specified in the SAD; the estimate assumes a uniform day. The stored value is the JSON cache entry (`internal/resilience/cache.go:24-27`, `internal/resilience/cache.go:150-158`). Marshaling that entry with the premiums in `docs/evidencias/baseline/post-quotes-check.txt:5` and the mock `quote_id` form `{partner}-{16 hex}` (`cmd/partner-mock/behavior.go:92`) gives 204 to **214 bytes**. The longest key, `quote:v1:corretora-b:partner-degrading:` plus a 64-character SHA-256 hex digest, is **103 bytes** (`internal/quotation/cachekey.go:51-53`). Azure documents about 50 to 100 bytes of per-key overhead and about 20% of B1 memory reserved, and B1 is 1 GB ([plan tiers and capacity](https://learn.microsoft.com/en-us/azure/redis/plan-tiers-and-capacity), consulted 2027-01-01; [Managed Redis pricing](https://azure.microsoft.com/en-us/pricing/details/managed-redis/), consulted 2027-01-01). Using 100 bytes of overhead, one entry is 214 + 103 + 100 = 417 bytes, and 1,250 entries are about **521 KB**. That fits in the roughly 0.8 GB usable on B1. The replica does not require doubling the SKU for this estimate.
+- **Capacity:** The measured local load-phase throughput is 799.3 req/s on one `quotation-api` process in the student's Mac Compose stack (`docs/evidencias/before-after-report.md:39`, `docs/evidencias/after-r1/make-down-and-reproduce-after.txt:515`). That figure is not an Azure sizing measurement. Capacity per Azure instance was not measured.
+- **Price research:** The Azure price survey was limited to 45 minutes (**PREMISE**). Where a public price was missing, the line uses the declared assumption range. Nothing was contracted or provisioned.
+- **Pilot light (separated):** Running 2 DR tests/year × 4 h = 8 h/year of standby compute/Redis in Brazil Southeast adds **USD 3.73/year** (**USD 18.65** over 5 years). DR partner egress is excluded from steady state because it runs only during DR activation/tests. §8.7 prices only internet bandwidth, as the premise range USD 0.00–0.0039 per failover. Azure Firewall or NAT, Load Balancer, and public IP costs in the DR region during failover are not priced here and stay with the pilot-light and open items. Path verification remains open in §7.1.
 - **Documented alternative — Batch audit writes:** Batching audit records reduces PUT costs from USD 48.60/month to ~USD 0.49/month, but violates local RPO = 0 (§7.2); not adopted.
 - **Documented alternative — D2as_v5 compute:** Upgrading the 2 API VMs from B2als_v2 to D2as_v5 provides non-burstable baseline CPU if sustained load demands it, at higher compute cost.
 
@@ -927,7 +965,7 @@ Volume per month: 2,640,000 quotes × 1–2 KB = **2.64–5.28 GB/month** (**31.
 
 ### 8.5 Equivalent On-Premise Estimate and Personnel (Assumptions)
 
-All on-premise and personnel figures below are **ASSUMPTIONS without vendor quotes** (explicitly declared per §5.1).
+All on-premise costs and on-premise operations labor below are **unquoted ASSUMPTIONS**, without vendor quotes (explicitly declared per §5.1).
 
 | Item | Scope | Min Monthly (R$) | Max Monthly (R$) | Origin |
 |---|---|---:|---:|---|
@@ -941,39 +979,46 @@ All on-premise and personnel figures below are **ASSUMPTIONS without vendor quot
 
 | Phase | Roles | Headcount / Allocation | Monthly Cost |
 |---|---|---|---|
-| **Build** | Engineering, Architecture, QA, DevOps | **ASSUMPTION**: the 8–12 h challenge effort (`README.md:480`) does not size full production build | **ASSUMPTION** (no quote) |
+| **Build** | Engineering, Architecture, QA, DevOps | **ASSUMPTION**: 4 people, one for each role already named in this table. The SAD separates the PoC phase from the production-proposal phase (§1.2) and does not state a build duration, so the duration is **ASSUMPTION**: 2 to 4 months. The 8–12 h challenge effort (`README.md:480`) does not size this production build. | **ASSUMPTION**: one-off **R$ 141,587 – R$ 512,635**. Method: team size × months × loaded monthly cost. Loaded monthly cost = survey salary × 1.8. The 1.8 multiplier is an **ASSUMPTION** for charges above salary. Salary source: Código Fonte TV, Pesquisa Salarial de Programadores 2026, Go filter, consulted 2027-01-01, `https://pesquisa.codigofonte.com.br/2026/linguagem/go`: Pleno R$ 9,832.43 and Sênior R$ 17,799.83. Low end: 4 × 2 × 9,832.43 × 1.8 = R$ 141,586.99, rounded to R$ 141,587. High end: 4 × 4 × 17,799.83 × 1.8 = R$ 512,635.10, rounded to R$ 512,635. The loaded monthly cost, R$ 17,698.37 to R$ 32,039.69, stays above the cloud-operations **ASSUMPTION** of R$ 2,000–6,000/month, which is only a fraction of 1 FTE. |
 | **Operations — Cloud** | SRE / on-call (no physical hardware management) | **ASSUMPTION**: fraction of 1 FTE | **ASSUMPTION**: **R$ 2,000 – R$ 6,000/month** (no quote) |
 | **Operations — On-Premise** | Hardware, network, storage, on-call | **ASSUMPTION**: dedicated operational allocation | **ASSUMPTION**: **R$ 8,000 – R$ 20,000/month** (included above) |
 
 ### 8.6 Break-Even Hit Rate, Payback Period, and Hosting Verdict
 
 Two distinct financial questions are answered separately:
-1. **Break-even hit rate (`h*`):** Minimum hit rate needed for monthly partner savings to cover the additional monthly cloud infrastructure cost (R$ 2,198.74–2,403.08/month):
-   `h* = Additional monthly cost ÷ R$ 316,800 = 0.0069 to 0.0076` (**~0.7% to 0.8%**). The unrounded quotients are 2,198.74 / 316,800 = 0.006940 and 2,403.08 / 316,800 = 0.007585.
-2. **Payback period (in months):** Time for monthly savings at a given hit rate to recover one month of additional infrastructure cost:
-   `Payback = Additional monthly cost ÷ Monthly savings(h)`.
+1. **Break-even hit rate (`h*`):** Minimum hit rate needed for monthly partner savings to cover the additional monthly cloud infrastructure cost (R$ 2,198.68–2,403.02/month):
+   `h* = Additional monthly cost ÷ R$ 316,800 = 0.0069 to 0.0076` (**~0.7% to 0.8%**). The unrounded quotients are 2,198.68 / 316,800 = 0.006940 and 2,403.02 / 316,800 = 0.007585.
+2. **Payback period (in months):** Infrastructure is recurring, so the monthly savings must first cover the monthly infrastructure. The remaining savings recover the one-off build cost:
+   `Payback = build one-off ÷ (monthly savings − monthly infrastructure)`.
+   Infra-only break-even stays ~0.7%–0.8%. The table below uses the build range from §8.5 and the monthly infrastructure range R$ 2,198.68–2,403.02.
 
 | Assumed Hit Rate (`h`) | Monthly Savings | Break-Even Hit Rate (`h*`) | Payback Period (Months) |
 |---|---:|---:|---:|
-| 5% | R$ 15,840 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.14 – 0.15 month** (< 5 days) |
-| 20% | R$ 63,360 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.035 – 0.038 month** (~1 day) |
-| **30% (A-01)** | **R$ 95,040** | **0.0069 – 0.0076 (~0.7%–0.8%)** | **0.023 – 0.025 month** (< 1 day) |
-| 40% | R$ 126,720 | 0.0069 – 0.0076 (~0.7%–0.8%) | **0.017 – 0.019 month** (< 1 day) |
+| 5% | R$ 15,840 | 0.0069 – 0.0076 (~0.7%–0.8%) | **10.38 – 38.15 months** |
+| 20% | R$ 63,360 | 0.0069 – 0.0076 (~0.7%–0.8%) | **2.31 – 8.41 months** |
+| **30% (A-01)** | **R$ 95,040** | **0.0069 – 0.0076 (~0.7%–0.8%)** | **1.53 – 5.53 months** |
+| 40% | R$ 126,720 | 0.0069 – 0.0076 (~0.7%–0.8%) | **1.14 – 4.12 months** |
+
+Low end = build low R$ 141,586.99 ÷ (savings − infrastructure low R$ 2,198.68). High end = build high R$ 512,635.10 ÷ (savings − infrastructure high R$ 2,403.02). At 30%: 141,586.99 / (95,040 − 2,198.68) = 1.53 months, and 512,635.10 / (95,040 − 2,403.02) = 5.53 months. At 5%: 141,586.99 / (15,840 − 2,198.68) = 10.38 months, and 512,635.10 / (15,840 − 2,403.02) = 38.15 months. At 20%: 141,586.99 / (63,360 − 2,198.68) = 2.31 months, and 512,635.10 / (63,360 − 2,403.02) = 8.41 months. At 40%: 141,586.99 / (126,720 − 2,198.68) = 1.14 months, and 512,635.10 / (126,720 − 2,403.02) = 4.12 months.
 
 #### Total Monthly Comparison (Cloud vs. On-Premise)
 
 | Option | Min (R$/month) | Max (R$/month) |
 |---|---:|---:|
-| Cloud Azure — infrastructure only (5-year monthly average) | 2,233 | 2,396 |
-| **Cloud Azure — with estimated operations (ASSUMPTION)** | **4,233** | **8,396** |
+| Cloud Azure — infrastructure only (5-year monthly average) | 2,233 | 2,395 |
+| **Cloud Azure — with estimated operations (ASSUMPTION)** | **4,233** | **8,395** |
 | **Equivalent On-Premise — with operations (ASSUMPTION)** | **15,500** | **43,000** |
 
-- **Rounding:** The 5-year monthly averages are the Year 5 BRL totals divided by 60 and rounded to the nearest real: 133,961 / 60 = 2,232.68 → **2,233**, and 143,731 / 60 = 2,395.52 → **2,396**. Adding the operations assumption to those rounded averages gives 2,233 + 2,000 = **4,233** and 2,396 + 6,000 = **8,396**.
-- **Verdict:** **Cloud Azure (Brazil South active + Brazil Southeast pilot light)** is financially superior under current assumptions, costing **R$ 4,233–8,396/month** (with operations) versus **R$ 15,500–43,000/month** on-premise. The cache pays for the entire cloud infrastructure in **less than 1 month** across the entire 5%–40% sensitivity range, breaking even at **~0.7%–0.8% hit rate**.
+- **Rounding:** The 5-year monthly averages are the Year 5 BRL totals divided by 60 and rounded to the nearest real: 133,960 / 60 = 2,232.67 → **2,233**, and 143,729 / 60 = 2,395.48 → **2,395**. Adding the operations assumption to those rounded averages gives 2,233 + 2,000 = **4,233** and 2,395 + 6,000 = **8,395**.
+- **Verdict:** **Cloud Azure (Brazil South active + Brazil Southeast pilot light)** is financially superior under current assumptions, costing **R$ 4,233–8,395/month** (with operations) versus **R$ 15,500–43,000/month** on-premise. The cache breaks even against cloud infrastructure at **~0.7%–0.8% hit rate**. Including the one-off build **ASSUMPTION**, payback at the 30% A-01 premise is **1.53–5.53 months**. Across the 5%–40% sensitivity range, that build-inclusive payback is **1.14–38.15 months**.
+- **Region recovery.** A zone loss with the cache unavailable for 5 minutes costs up to **R$ 50** in partner queries. A full region loss has a conservative upper bound of **R$ 2,400** in uncached partner queries across the ≤ 4 h RTO (§7.6). Pilot-light tests add **USD 3.73/year**. These are temporary recovery costs. They do not change the hosting verdict. Adding the R$ 2,400 region-recovery upper bound to the high build investment gives 512,635.10 + 2,400 = R$ 515,035.10. At the A-01 30% premise, the high-end payback becomes 515,035.10 / (95,040 − 2,403.02) = **5.56 months**. The steady-state cloud-versus-on-premise comparison stays in favor of cloud.
+- **Hybrid.** Hybrid hosting is discarded because it combines both cost bases, the on-premise estimate and the cloud infrastructure, plus integration costs, and no separate hybrid quote was prepared (§5.1). It does not enter this spreadsheet.
+- **Breaker limit.** The breaker lives in the memory of each replica (§4.9), so a partner can receive up to 2× the probe calls when both replicas probe.
 - **Reversal trigger:** If real vendor quotes for an equivalent two-site on-premise setup with 5-year WORM and operations come in below **~R$ 8,400/month**, this hosting verdict reverses and §5.1 must be revisited.
 
 ### 8.7 Cost Limits and Open Items
 
 - On-premise hardware/colocation/operations and cloud operations labor are unquoted **ASSUMPTIONS**; real procurement requires formal quotes.
-- DR partner egress (Firewall / LB outbound / public IP during failover or tests) and real production inter-zone traffic volumes are not yet metered.
+- **DR partner egress premise.** **ASSUMPTION.** During a full-region failover the cache is cold, so partner calls run at the uncached rate of 360,000 calls per day (§8.1). Over the ≤ 4 h RTO (§7.2) that is 360,000 × 4 / 24 = **60,000 partner calls**. The partner request is `quotation.PartnerRequest`, which carries the broker field and the risk (`internal/quotation/cachekey.go:13-16`), and `internal/partner/client.go:69` marshals that body. Using broker `corretora-a` and the README sample risk (`README.md:662-664`), the marshaled body is **188 bytes**. The partner response uses the quote fields in `internal/partner/client.go:19-25`; with the premiums in `docs/evidencias/baseline/post-quotes-check.txt:5` and the mock `quote_id` form (`cmd/partner-mock/behavior.go:92`), the largest response is **168 bytes** for `partner-degrading`. Request plus response is 356 bytes, and 60,000 × 356 = 21,360,000 bytes = **0.02136 GB** (1 GB = 1,000,000,000 bytes, matching the pricing page's 1 TB = 1,000 GB). Azure internet egress from South America, and Brazil South is the Zone 3 region named on that page, is free for the first 100 GB/month and then USD 0.181/GB for the next 10 TB on the Microsoft global network, or USD 0.12/GB on the transit-ISP route ([bandwidth pricing](https://azure.microsoft.com/en-us/pricing/details/bandwidth/), consulted 2027-01-01). The page does not name Brazil Southeast, so using the Brazil South South-America rate for the DR region is part of this **ASSUMPTION**. If the free 100 GB remains, the failover egress price is **USD 0.00**. If that free tier is already consumed, the price is 0.02136 × 0.181 = **USD 0.0039**, or 0.02136 × 0.12 = **USD 0.0026** on the transit-ISP route. The premise range is therefore **USD 0.00–0.0039** per failover. This section prices only internet bandwidth. Azure Firewall or NAT, Load Balancer, and public IP costs in the DR region during failover are not priced here and stay with the pilot-light and open items. Verification of the DR egress path itself remains open (§7.1). Real production inter-zone traffic volumes are not yet metered.
+- **Failover cost bound:** the cold-cache partner cost during failover, including the R$ 2,400 region-recovery figure, is an upper bound. It charges the uncached rate for the whole recovery window and is not a measurement of the warm-up alone (§7.6).
 - Exchange rate (**A-04**) excludes Brazilian IOF and banking spread.
