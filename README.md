@@ -92,12 +92,30 @@ histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_cli
 
 A short circuit and a cache hit do not enter that histogram, because no partner HTTP call is made. The client-side histogram measures only until the response headers arrive.
 
-Trace attributes created by the code:
+Metric attributes are the labels already shown on the Prometheus names above: `partner`, `from`, `to`, `outcome`, `result`, and `operation`.
+
+Trace attributes created by the code use the meanings in SAD §6 (`docs/sad.md:357-366`).
+
+Partner span `resilience.quote`:
 
 | Attribute | Meaning | Code |
 |---|---|---|
-| `circuit_breaker.short_circuited` | `true` when the breaker rejected the call and the partner was not contacted | `internal/resilience/span.go:41` |
+| `partner` | Partner name for that internal span | `internal/resilience/span.go:22` |
+| `circuit_breaker.state` | `closed`, `open`, or `half_open`. On the admission that ends the open period, the value is `half_open` | `internal/resilience/span.go:37` |
+| `circuit_breaker.short_circuited` | Boolean. `true` when the breaker rejected the call and the partner was not contacted | `internal/resilience/span.go:41` |
 | `cache.result` | `hit`, `miss`, or `skipped` for that partner lookup | `internal/resilience/span.go:45` |
+| `partner.outcome` | `success`, `error`, `timeout`, `rejected`, or `canceled`. Absent on a cache hit | `internal/resilience/span.go:49` |
+
+Root quotation span:
+
+| Attribute | Meaning | Code |
+|---|---|---|
+| `cache.result` | Aggregate over the partners: `all_hit` only when every partner was a cache hit, `partial` when some but not all were hits, `none` when there were no hits, including skipped lookups | `internal/quotation/telemetry.go:70` |
+| `cache.hits` | Integer count of cache hits for the request | `internal/quotation/telemetry.go:71` |
+| `cache.skipped` | `true` when cache is not enabled, or when the tenant or a partner name is rejected for the cache key. In those cases root `cache.result` is `none` | `internal/quotation/telemetry.go:72` |
+| `circuit_breaker.short_circuited_count` | Integer count of partners short-circuited on the request | `internal/quotation/telemetry.go:73` |
+| `quotation.outcome` | `complete`, `partial`, or `refused`. Omitted when the client cancels, when the parent deadline expires, and when a partner fails with fallback off (`docs/sad.md:363`) | `internal/quotation/telemetry.go:76` |
+| `tenant_id` | Broker tenant. Allowed on the span; omitted when the tenant is empty | `internal/quotation/telemetry.go:79` |
 
 The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
 
