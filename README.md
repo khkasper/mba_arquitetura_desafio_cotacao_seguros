@@ -44,7 +44,7 @@ make down && make reproduce   # Makefile:13-15 and Makefile:30-33
 make load        # Makefile:35-37, only when the stack is already up
 ```
 
-`make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback only in `cmd/quotation-api/main.go:83-89`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:35-42`, `internal/quotation/service.go:48`, `internal/quotation/service.go:60`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:83-87`).
+`make down` removes the Compose volumes (`Makefile:13-15`). `make reproduce` starts Compose with `--wait` and then runs the standard load. `quotation-api` enables cache and fallback only in `cmd/quotation-api/main.go:83-89`. `WithCache` and `WithFallback` are off unless that boot passes them (`internal/quotation/service.go:35-42`, `internal/quotation/service.go:48`, `internal/quotation/service.go:60`). `NewService(partners, quoter)` keeps the base all-or-nothing behavior. Without `WithFallback`, a down partner still returns HTTP 502 with the partner name (`internal/quotation/handler.go:83-87`).
 
 `WithParallel` is not implemented. There is no boot switch for it (`docs/sad.md:622`).
 
@@ -90,7 +90,16 @@ Partner latency query:
 histogram_quantile(0.95, sum by (server_address, server_port, le) (rate(http_client_request_duration_seconds_bucket{job="quotation-api"}[5m])))
 ```
 
-A short circuit and a cache hit do not enter that histogram, because no partner HTTP call is made. The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
+A short circuit and a cache hit do not enter that histogram, because no partner HTTP call is made. The client-side histogram measures only until the response headers arrive.
+
+Trace attributes created by the code:
+
+| Attribute | Meaning | Code |
+|---|---|---|
+| `circuit_breaker.short_circuited` | `true` when the breaker rejected the call and the partner was not contacted | `internal/resilience/span.go:41` |
+| `cache.result` | `hit`, `miss`, or `skipped` for that partner lookup | `internal/resilience/span.go:45` |
+
+The confirmation query `sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})` returned three partners in the baseline (`docs/evidencias/baseline/prometheus-partner-counts.json`). The R1 export records `partner_requests_total` for all three partners (`docs/evidencias/after-r1/prom-instant-partner_requests_total.json`).
 
 Breaker panels:
 
@@ -131,7 +140,7 @@ The saved evidence run is [docs/evidencias/make-test.txt](docs/evidencias/make-t
 - `WithCache` and `WithFallback` are off unless `cmd/quotation-api/main.go` enables them.
 - `WithParallel` is not implemented.
 - The breaker lives in the memory of each process.
-- The official breaker chart window is about 95 s, not 5 min (`docs/evidencias/breaker-partner-flaky.md:32`).
+- The official breaker chart window is about 95 s, not 5 min. That shorter window is an accepted, declared deviation, as in SAD §6 (`docs/evidencias/breaker-partner-flaky.md:32`, `docs/sad.md:692`).
 
 ## What would be done differently
 
