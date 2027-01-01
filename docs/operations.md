@@ -12,7 +12,7 @@ This note points to the SAD. It does not repeat the alert expressions or the run
 
 ## Configuration
 
-`platform.LoadConfig` reads these variables (`internal/platform/config.go:61-102`, `internal/platform/config.go:179-185`):
+`platform.LoadConfig` reads these variables (`internal/platform/config.go:65-102`, `internal/platform/config.go:202-221`):
 
 | Variable | Default |
 |---|---|
@@ -31,8 +31,8 @@ This note points to the SAD. It does not repeat the alert expressions or the run
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` |
 | `OTEL_SDK_DISABLED` | unset, telemetry on |
 
-Compose sets `REDIS_ADDR` to `redis:6379` (`docker-compose.yml:49`) and `PARALLEL_AGGREGATION` to false unless the environment overrides it (`docker-compose.yml:50`, `internal/platform/config.go:99`). The process prints the effective values at startup, including `parallel_aggregation` (`cmd/quotation-api/main.go:67-69`). To turn parallel aggregation off, set `PARALLEL_AGGREGATION=false` and recreate `quotation-api`.
+Compose sets `REDIS_ADDR` to `redis:6379` (`docker-compose.yml:49`). Compose interpolates `PARALLEL_AGGREGATION` from the shell environment and defaults it to false (`docker-compose.yml:50`, `internal/platform/config.go:99`). The process prints the effective values at startup, including `parallel_aggregation` (`cmd/quotation-api/main.go:67-69`). To turn parallel aggregation off, run `PARALLEL_AGGREGATION=false docker compose up -d --no-deps --force-recreate quotation-api` and confirm `parallel_aggregation=false` on the startup line. An ordinary restart does not change the container environment.
 
 ## TTL change
 
-[SAD §6.3](sad.md#63-ttl-change-management) is the change path: the architecture owner and the operations owner approve it. Compose does not pass `CACHE_TTL_CEILING` today (`docker-compose.yml:41-49`). The operator must add that variable to the `quotation-api` service environment; `platform.LoadConfig` then reads it (`internal/platform/config.go:61`, `internal/platform/config.go:86`). The container is recreated, and the previous value is the rollback. A ceiling above 300 s is rejected at startup (`internal/platform/config.go:57`, `internal/platform/config.go:86`).
+[SAD §6.3](sad.md#63-ttl-change-management) is the change path: the architecture owner and the operations owner approve it. Compose does not pass `CACHE_TTL_CEILING` today (`docker-compose.yml:41-50`). The operator must add that variable to the `quotation-api` service environment; `platform.LoadConfig` then reads it (`internal/platform/config.go:65`, `internal/platform/config.go:90`). The container is recreated, and the previous value is the rollback. A ceiling above 300 s is rejected at startup (`internal/platform/config.go:61`, `internal/platform/config.go:90`).
