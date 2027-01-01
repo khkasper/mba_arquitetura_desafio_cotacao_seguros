@@ -2,6 +2,7 @@ package quotation
 
 import (
 	"context"
+	"sync"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -16,9 +17,26 @@ const (
 	outcomeRefused  = "refused"
 )
 
+var (
+	responsesMu       sync.Mutex
+	responsesOnce     sync.Once
+	responsesCounter  metric.Int64Counter
+	responsesProvider metric.MeterProvider
+)
+
 func quotationResponsesCounter() metric.Int64Counter {
-	c, _ := otel.Meter("quotation-api").Int64Counter("quotation.responses")
-	return c
+	provider := otel.GetMeterProvider()
+	responsesMu.Lock()
+	defer responsesMu.Unlock()
+	if responsesCounter == nil || responsesProvider != provider {
+		responsesOnce = sync.Once{}
+		responsesProvider = provider
+		responsesCounter = nil
+	}
+	responsesOnce.Do(func() {
+		responsesCounter, _ = provider.Meter("quotation-api").Int64Counter("quotation.responses")
+	})
+	return responsesCounter
 }
 
 // RecordQuotationResponse increments quotation_responses_total{outcome}.
@@ -39,11 +57,11 @@ func InitResponseSeries() {
 	}
 }
 
-func annotateRootSpan(ctx context.Context, tenant string, cacheHits, shortCircuits int, cacheSkipped bool, outcome string, refused bool) {
+func annotateRootSpan(ctx context.Context, tenant string, cacheHits, partners, shortCircuits int, cacheSkipped bool, outcome string, refused bool) {
 	span := trace.SpanFromContext(ctx)
 	cacheResult := "none"
 	switch {
-	case cacheHits >= 3:
+	case partners > 0 && cacheHits == partners:
 		cacheResult = "all_hit"
 	case cacheHits > 0:
 		cacheResult = "partial"

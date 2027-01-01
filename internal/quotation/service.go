@@ -89,7 +89,7 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 				shortCircuits++
 			}
 			if ctx.Err() != nil || !s.fallback {
-				annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, "", false)
+				annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, "", false)
 				return Response{}, err
 			}
 			missing = append(missing, MissingPartner{Partner: p.Name, Reason: missingReason(ctx, err)})
@@ -103,7 +103,7 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 
 	if s.fallback && len(quotes) == 0 {
 		RecordQuotationResponse(outcomeRefused)
-		annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, outcomeRefused, true)
+		annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, outcomeRefused, true)
 		return Response{}, &UnavailableError{Missing: missing}
 	}
 
@@ -122,7 +122,7 @@ func (s *Service) Quote(ctx context.Context, tenant string, request Request) (Re
 		outcome = outcomePartial
 	}
 	RecordQuotationResponse(outcome)
-	annotateRootSpan(ctx, tenant, cacheHits, shortCircuits, cacheSkipped, outcome, false)
+	annotateRootSpan(ctx, tenant, cacheHits, len(s.partners), shortCircuits, cacheSkipped, outcome, false)
 	return response, nil
 }
 

@@ -397,7 +397,7 @@ Business metric names as they appear in Prometheus (plan #24; frozen in `docs/sa
 - `partner_requests_total{partner,outcome}` — `outcome` in `{success,error,timeout,rejected,canceled}`
 - `cache_requests_total{partner,result}` — `result` in `{hit,miss}`
 - `cache_errors_total{operation}` — `operation` in `{get,set}`
-- `quotation_responses_total{outcome}` — `outcome` in `{complete,partial,refused}`; `partial` is the degraded response
+- `quotation_responses_total{outcome}` — `outcome` in `{complete,partial,refused}`; `partial` is the degraded response. Canceled client responses stay HTTP 502 and are not counted in this counter; they are excluded from the availability SLI.
 - Partner latency reuses `http_client_request_duration_seconds` grouped by `server_address,server_port`
 
 Trace markings: internal span `resilience.quote` (`circuit_breaker.short_circuited`, `cache.result`); root span `cache.result=all_hit|partial|none`.
