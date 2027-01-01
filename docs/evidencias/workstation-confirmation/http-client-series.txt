@@ -1,0 +1,6 @@
+query: sum by (server_address, server_port) (http_client_request_duration_seconds_count{job="quotation-api"})
+series: 3
+{'server_address': 'partner-degrading', 'server_port': '8080'} 5
+{'server_address': 'partner-flaky', 'server_port': '8080'} 47
+{'server_address': 'partner-slow', 'server_port': '8080'} 5
+PASS

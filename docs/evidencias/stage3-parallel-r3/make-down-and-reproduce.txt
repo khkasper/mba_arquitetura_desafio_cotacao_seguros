@@ -1,0 +1,518 @@
+docker compose down -v
+ Container cotacao-quotation-api Stopping 
+ Container cotacao-prometheus Stopping 
+ Container cotacao-prometheus Stopped 
+ Container cotacao-prometheus Removing 
+ Container cotacao-prometheus Removed 
+ Container cotacao-quotation-api Stopped 
+ Container cotacao-quotation-api Removing 
+ Container cotacao-quotation-api Removed 
+ Container cotacao-partner-flaky Stopping 
+ Container cotacao-partner-degrading Stopping 
+ Container cotacao-otel-collector Stopping 
+ Container cotacao-partner-slow Stopping 
+ Container cotacao-redis Stopping 
+ Container cotacao-partner-flaky Stopped 
+ Container cotacao-partner-flaky Removing 
+ Container cotacao-partner-flaky Removed 
+ Container cotacao-partner-degrading Stopped 
+ Container cotacao-partner-degrading Removing 
+ Container cotacao-partner-slow Stopped 
+ Container cotacao-partner-slow Removing 
+ Container cotacao-partner-degrading Removed 
+ Container cotacao-partner-slow Removed 
+ Container cotacao-otel-collector Stopped 
+ Container cotacao-otel-collector Removing 
+ Container cotacao-redis Stopped 
+ Container cotacao-redis Removing 
+ Container cotacao-otel-collector Removed 
+ Container cotacao-jaeger Stopping 
+ Container cotacao-redis Removed 
+ Container cotacao-jaeger Stopped 
+ Container cotacao-jaeger Removing 
+ Container cotacao-jaeger Removed 
+ Network mba_arquitetura_desafio_cotacao_seguros_default Removing 
+ Network mba_arquitetura_desafio_cotacao_seguros_default Removed 
+docker compose up -d --build --wait
+time="2027-01-01T10:27:51-03:00" level=warning msg="buildx Docker CLI plugin not found: falling back to the classic builder. BuildKit-only build features (multi-arch, secrets, ssh, additional contexts, ...) will not be available"
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
+Sending build context to Docker daemon   90.3kB
+Sending build context to Docker daemon   90.3kB
+Sending build context to Docker daemon   90.3kB
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> e4ef3252b5eb
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> Using cache
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> Using cache
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> 7a6fb010da3c
+Successfully built 7a6fb010da3c
+ ---> Using cache
+ ---> 7a6fb010da3c
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-degrading:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Built 
+ ---> Using cache
+ ---> 7a6fb010da3c
+Successfully built 7a6fb010da3c
+Successfully built 7a6fb010da3c
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-slow:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
+Sending build context to Docker daemon   90.3kB
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> e3be8d1aaa50
+Step 9/13 : FROM alpine:3.20
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> Using cache
+ ---> 24da7bebc3b5
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> e4d38b2fab0d
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> cf7b59c387f1
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> 89fe90de217e
+Successfully built 89fe90de217e
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Built 
+ Network mba_arquitetura_desafio_cotacao_seguros_default Creating 
+ Network mba_arquitetura_desafio_cotacao_seguros_default Created 
+ Container cotacao-jaeger Creating 
+ Container cotacao-partner-flaky Creating 
+ Container cotacao-redis Creating 
+ Container cotacao-partner-slow Creating 
+ Container cotacao-partner-degrading Creating 
+ Container cotacao-partner-degrading Created 
+ Container cotacao-partner-slow Created 
+ Container cotacao-partner-flaky Created 
+ Container cotacao-redis Created 
+ Container cotacao-jaeger Created 
+ Container cotacao-otel-collector Creating 
+ Container cotacao-otel-collector Created 
+ Container cotacao-prometheus Creating 
+ Container cotacao-quotation-api Creating 
+ Container cotacao-quotation-api Created 
+ Container cotacao-prometheus Created 
+ Container cotacao-jaeger Starting 
+ Container cotacao-partner-slow Starting 
+ Container cotacao-redis Starting 
+ Container cotacao-partner-flaky Starting 
+ Container cotacao-partner-degrading Starting 
+ Container cotacao-jaeger Started 
+ Container cotacao-otel-collector Starting 
+ Container cotacao-partner-slow Started 
+ Container cotacao-partner-slow Waiting 
+ Container cotacao-redis Started 
+ Container cotacao-partner-flaky Started 
+ Container cotacao-partner-flaky Waiting 
+ Container cotacao-partner-degrading Started 
+ Container cotacao-partner-degrading Waiting 
+ Container cotacao-otel-collector Started 
+ Container cotacao-prometheus Starting 
+ Container cotacao-prometheus Started 
+ Container cotacao-partner-slow Healthy 
+ Container cotacao-partner-flaky Healthy 
+ Container cotacao-partner-degrading Healthy 
+ Container cotacao-quotation-api Starting 
+ Container cotacao-quotation-api Started 
+ Container cotacao-otel-collector Waiting 
+ Container cotacao-redis Waiting 
+ Container cotacao-quotation-api Waiting 
+ Container cotacao-prometheus Waiting 
+ Container cotacao-partner-flaky Waiting 
+ Container cotacao-jaeger Waiting 
+ Container cotacao-partner-degrading Waiting 
+ Container cotacao-partner-slow Waiting 
+ Container cotacao-partner-degrading Healthy 
+ Container cotacao-otel-collector Healthy 
+ Container cotacao-partner-slow Healthy 
+ Container cotacao-redis Healthy 
+ Container cotacao-jaeger Healthy 
+ Container cotacao-partner-flaky Healthy 
+ Container cotacao-prometheus Healthy 
+ Container cotacao-quotation-api Healthy 
+/Library/Developer/CommandLineTools/usr/bin/make load
+docker compose run --rm --build loadgen 
+time="2027-01-01T10:28:04-03:00" level=warning msg="buildx Docker CLI plugin not found: falling back to the classic builder. BuildKit-only build features (multi-arch, secrets, ssh, additional contexts, ...) will not be available"
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Building 
+Sending build context to Docker daemon   90.3kB
+Sending build context to Docker daemon   90.3kB
+Sending build context to Docker daemon   90.3kB
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> Using cache
+ ---> fc3d63f19c3f
+Step 9/13 : FROM alpine:3.20
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> Using cache
+ ---> Using cache
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> f4f0d47f32b9
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> 09315b6115d7
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> d230c7b6b115
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> 7a6fb010da3c
+ ---> Using cache
+ ---> 7a6fb010da3c
+Successfully built 7a6fb010da3c
+ ---> Using cache
+ ---> 7a6fb010da3c
+Successfully built 7a6fb010da3c
+Successfully built 7a6fb010da3c
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-degrading:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-degrading Built 
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-slow:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-slow Built 
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-partner-flaky:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-partner-flaky Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Building 
+Sending build context to Docker daemon   90.3kB
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> e3be8d1aaa50
+Step 9/13 : FROM alpine:3.20
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> Using cache
+ ---> 24da7bebc3b5
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> e4d38b2fab0d
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> cf7b59c387f1
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> 89fe90de217e
+Successfully built 89fe90de217e
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-quotation-api:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-quotation-api Built 
+ Container cotacao-otel-collector Running 
+ Container cotacao-redis Running 
+ Container cotacao-partner-flaky Running 
+ Container cotacao-quotation-api Running 
+ Container cotacao-partner-degrading Running 
+ Container cotacao-partner-slow Running 
+ Container cotacao-jaeger Running 
+ Container cotacao-partner-slow Waiting 
+ Container cotacao-partner-degrading Waiting 
+ Container cotacao-partner-flaky Waiting 
+ Container cotacao-partner-slow Healthy 
+ Container cotacao-partner-degrading Healthy 
+ Container cotacao-partner-flaky Healthy 
+time="2027-01-01T10:28:05-03:00" level=warning msg="buildx Docker CLI plugin not found: falling back to the classic builder. BuildKit-only build features (multi-arch, secrets, ssh, additional contexts, ...) will not be available"
+ Image mba_arquitetura_desafio_cotacao_seguros-loadgen Building 
+ Image mba_arquitetura_desafio_cotacao_seguros-loadgen Building 
+Sending build context to Docker daemon   90.3kB
+Step 1/13 : ARG GO_VERSION=1.25
+Step 2/13 : FROM golang:${GO_VERSION}-alpine AS build
+ ---> 1ae0735f00da
+Step 3/13 : WORKDIR /src
+ ---> Using cache
+ ---> c29d49ea4e09
+Step 4/13 : COPY go.mod go.sum ./
+ ---> Using cache
+ ---> 92423d3c2d66
+Step 5/13 : RUN go mod download
+ ---> Using cache
+ ---> e4ef3252b5eb
+Step 6/13 : COPY . .
+ ---> Using cache
+ ---> 88dfeae210fb
+Step 7/13 : ARG CMD=quotation-api
+ ---> Using cache
+ ---> 9d6fdf3611b1
+Step 8/13 : RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${CMD}
+ ---> Using cache
+ ---> 069c51fc56c6
+Step 9/13 : FROM alpine:3.20
+ ---> d9e853e87e55
+Step 10/13 : COPY --from=build /out/app /app
+ ---> Using cache
+ ---> f32aa57ac940
+Step 11/13 : EXPOSE 8080
+ ---> Using cache
+ ---> b20375068376
+Step 12/13 : ENTRYPOINT ["/app"]
+ ---> Using cache
+ ---> 04aa567aa27f
+Step 13/13 : LABEL com.docker.compose.image.builder=classic
+ ---> Using cache
+ ---> 0f016cb36109
+Successfully built 0f016cb36109
+Successfully tagged mba_arquitetura_desafio_cotacao_seguros-loadgen:latest
+ Image mba_arquitetura_desafio_cotacao_seguros-loadgen Built 
+ Image mba_arquitetura_desafio_cotacao_seguros-loadgen Built 
+ Container cotacao-quotation-api Waiting 
+ Container cotacao-quotation-api Healthy 
+ Container mba_arquitetura_desafio_cotacao_seguros-loadgen-run-b482ee4d709a Creating 
+ Container mba_arquitetura_desafio_cotacao_seguros-loadgen-run-b482ee4d709a Created 
+baseline: 10 requests, one at a time...
+load: 200 requests, 50 at a time...
+
+loadgen · http://quotation-api:8080/quotes · tenant corretora-a · 5 distinct quotes
+
+baseline — 10 requests, 1 in flight, 13:28:05 UTC to 13:28:14 UTC
+  success        10 of 10 (100%)
+  latency        p50 203ms   p95 1.68s   p99 1.68s   max 1.68s
+  throughput     1.2 req/s in 8.43s
+
+load — 200 requests, 50 in flight, 13:28:14 UTC to 13:28:14 UTC
+  success        200 of 200 (100%)
+  latency        p50 9ms   p95 200ms   p99 219ms   max 227ms
+  throughput     773.6 req/s in 258ms
+
+baseline → load
+  p95 latency    1.68s → 200ms   0.1x
+  max latency    1.68s → 227ms   0.1x
+  success        100% → 100%
+  throughput     1.2 → 773.6 req/s
+
+where to look
+  Jaeger         http://localhost:16686 · service quotation-api · operation POST /quotes
+  load window    13:28:14 UTC to 13:28:14 UTC (sort by longest first)
+  step by step   docs/roteiro-cenario-de-falha.md
+
