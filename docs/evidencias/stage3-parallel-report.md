@@ -1,6 +1,6 @@
 # Stage 3: resilience with parallel partner aggregation (bonus evidence)
 
-This report is complementary bonus evidence for plan #25. It does not replace the official before/after report in [before-after-report.md](before-after-report.md), which stays the mandatory evidence and was measured with the defaults (desafio.txt:181). Parallel aggregation is off by default; this stage turns it on only through the `PARALLEL_AGGREGATION` environment variable.
+This report is complementary bonus evidence for plan #25. It does not replace the official before/after report in [before-after-report.md](before-after-report.md), which stays the mandatory evidence and was measured with the defaults. Parallel aggregation is off by default; this stage turns it on only through the `PARALLEL_AGGREGATION` environment variable.
 
 ## The three stages
 
@@ -13,7 +13,7 @@ This report is complementary bonus evidence for plan #25. It does not replace th
 ## How stage 3 was run
 
 - Workstation: the same target machine used for the official report (see [environment-after.md](environment-after.md)).
-- Commit: `0c0fd7cea7daac4a03f6ea4eb85e411e349ad039` (main after "Add optional parallel partner aggregation (plan #25) (#26)"), clean tree.
+- Commit: `0c0fd7cea7daac4a03f6ea4eb85e411e349ad039` (main after "Add optional parallel partner aggregation (plan #25) (#26)"), no tracked changes (the working tree had only untracked evidence folders).
 - Command, once per run:
 
   ```sh
@@ -54,7 +54,7 @@ In every run the partner-flaky breaker opened once at the start of the load phas
 ## Reading the results
 
 - Parallel aggregation helps where the partners are actually called: on cold requests the slowest partner no longer adds to the others, and the baseline p95 dropped from 2.05 s to about 1.68 s (about 18% lower).
-- Under the standard load, almost every partner answer comes from the cache, so the load p95 and throughput stay within run-to-run variation of stage 2. Parallel mode does not change the load-phase result of the official evidence.
+- Under the standard load, almost every partner answer comes from the cache, so the load results stay close to stage 2: throughput is within run-to-run variation, and the load p95 and p99 were 1 to 7 ms higher than stage 2 in all three runs. Three runs are not enough to say whether that small difference is real, so this report does not claim a load-phase gain or loss from parallel mode.
 - Outcomes are the same as stage 2 (192 complete, 18 partial, 0 refused), because the partner profiles are deterministic and parallel mode changes the order of calls, not which partners answer.
 - Parallel mode did not cause extra timeouts or extra breaker transitions.
 
