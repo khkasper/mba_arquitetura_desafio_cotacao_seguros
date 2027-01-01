@@ -10,7 +10,7 @@ showed the rest of the cycle. See [README.md](README.md#declared-second-round-r2
 
 | Signal | R1 | Source |
 |---|---|---|
-| `breaker_transition` records | 1: partner-flaky closed→open, calls_sent=47, at 11:57:44.986760018Z | [after-r1/breaker-transitions.log](after-r1/breaker-transitions.log):1 |
+| `breaker_transition` records | 1: partner-flaky closed→open, calls_sent=47, at 11:57:44.986760018Z | [after-r1/breaker-transitions.txt](after-r1/breaker-transitions.txt):1 |
 | `circuit_breaker_transitions_total` | partner-flaky closed→open = 1; no other transition | [after-r1/prom-instant-circuit_breaker_transitions_total.json](after-r1/prom-instant-circuit_breaker_transitions_total.json) |
 | `circuit_breaker_state{partner="partner-flaky"}` | 2 (open) at the end | [after-r1/prom-instant-circuit_breaker_state.json](after-r1/prom-instant-circuit_breaker_state.json) |
 | Short-circuited traces | 0 | [after-r1/collect-console.txt](after-r1/collect-console.txt):629 |
@@ -37,7 +37,7 @@ closed → open.
 
 ## Transition log (R1 + declared R2)
 
-[after-r2/breaker-transitions.log](after-r2/breaker-transitions.log), from
+[after-r2/breaker-transitions.txt](after-r2/breaker-transitions.txt), from
 `docker compose logs --timestamps quotation-api`:
 
 | # | Time (UTC) | Transition | calls_sent | half_open_probes | Round |
@@ -80,5 +80,5 @@ of the log. In R2, 5.920 s passed from half_open→closed to the next closed→o
 | [after-r1/breaker-state.png](after-r1/breaker-state.png) | R1 chart, closed → open only |
 | [after-r2/charts.txt](after-r2/charts.txt), [after-r1/charts.txt](after-r1/charts.txt) | PromQL and windows |
 | after-r1/prom-breaker-*.json, after-r2/prom-breaker-*.json | Prometheus range exports with their .promql files |
-| [after-r1/breaker-transitions.log](after-r1/breaker-transitions.log), [after-r2/breaker-transitions.log](after-r2/breaker-transitions.log) | `breaker_transition` records |
+| [after-r1/breaker-transitions.txt](after-r1/breaker-transitions.txt), [after-r2/breaker-transitions.txt](after-r2/breaker-transitions.txt) | `breaker_transition` records |
 | [after-r1/open-durations.json](after-r1/open-durations.json), [after-r2/open-durations.json](after-r2/open-durations.json) | open durations from the log timestamps |

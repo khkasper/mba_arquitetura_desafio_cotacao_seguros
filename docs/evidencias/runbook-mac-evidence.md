@@ -79,7 +79,7 @@ Stop if `make smoke` or the environment check fails.
 Then decide, from docs/evidencias/after-r1/:
 
 - short-circuited trace: `traces with a short-circuited resilience.quote span` printed by collect-round.sh, and `partner_requests_total{partner="partner-flaky",outcome="rejected"}` in prom-instant-partner_requests_total.json;
-- full step: breaker-transitions.log and prom-instant-circuit_breaker_transitions_total.json show closed→open, open→half_open and half_open→closed (or half_open→open) for partner-flaky.
+- full step: breaker-transitions.txt and prom-instant-circuit_breaker_transitions_total.json show closed→open, open→half_open and half_open→closed (or half_open→open) for partner-flaky.
 
 If both are present, R1 is the official breaker evidence. Otherwise continue with R2.
 

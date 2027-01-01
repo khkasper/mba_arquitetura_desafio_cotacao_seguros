@@ -1,0 +1,7 @@
+2027-01-01T11:57:12.282750329Z 2027/01/01 11:57:12 quotation-api: OpenTelemetry on | service="quotation-api" collector=http://otel-collector:4317
+2027-01-01T11:57:12.282929839Z 2027/01/01 11:57:12 quotation-api: partner_timeout=2.5s breaker_failure_threshold=3 breaker_open_duration=10s breaker_half_open_probes=3 cache_ttl_ceiling=300s redis_timeout=50ms redis_addr=redis:6379
+2027-01-01T11:57:12.283047429Z 2027/01/01 11:57:12 quotation-api listening on :8080 | partners=3 brokers=[corretora-a corretora-b]
+2027-01-01T11:57:44.986760018Z 2027/01/01 11:57:44 INFO breaker_transition partner=partner-flaky from=closed to=open calls_sent=47 half_open_probes=0 trace_id=0ad0fde00947ee59abf7c5f82ce1f5d0 span_id=2c2eafc5cfbd674d
+2027-01-01T11:58:40.685048460Z 2027/01/01 11:58:40 INFO breaker_transition partner=partner-flaky from=open to=half_open calls_sent=47 half_open_probes=0 trace_id=9a5d34d325d2ba99d5f537f8584f0acf span_id=59b32a67c968e9f1
+2027-01-01T11:58:40.846857487Z 2027/01/01 11:58:40 INFO breaker_transition partner=partner-flaky from=half_open to=closed calls_sent=48 half_open_probes=1 trace_id=9a5d34d325d2ba99d5f537f8584f0acf span_id=59b32a67c968e9f1
+2027-01-01T11:58:46.766797028Z 2027/01/01 11:58:46 INFO breaker_transition partner=partner-flaky from=closed to=open calls_sent=51 half_open_probes=0 trace_id=d0bef8448c1212e3f9bf6fa5d02193f5 span_id=8fb220c7bb783672

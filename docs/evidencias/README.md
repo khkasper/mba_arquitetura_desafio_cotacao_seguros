@@ -34,7 +34,7 @@ Assignment lines 190-197; acceptance line 237.
 R1 was checked first, as the recorded decision on the breaker evidence order
 requires. R1 opened the partner-flaky breaker once (closed→open,
 calls_sent=47) but had 0 short-circuited traces and no half-open or closed
-transition ([after-r1/breaker-transitions.log](after-r1/breaker-transitions.log),
+transition ([after-r1/breaker-transitions.txt](after-r1/breaker-transitions.txt),
 [after-r1/collect-console.txt](after-r1/collect-console.txt):629). The declared
 R2 was therefore run:
 
@@ -46,7 +46,7 @@ R2 was therefore run:
 | Redis cleanup | `FLUSHDB` on Redis only; nothing else was restarted or changed | [after-r2/redis-flushdb.txt](after-r2/redis-flushdb.txt) |
 | Reason | the warm cache kept requests away from partner-flaky, so R1 could not show the short circuit or the full step | R1 result above |
 | Configuration | same defaults as R1 ([after-r2/effective-config.txt](after-r2/effective-config.txt):2); `make smoke` PASS before R2 ([after-r2/make-smoke.txt](after-r2/make-smoke.txt)) | |
-| Result | open→half_open, half_open→closed, closed→open; 165 short-circuited traces; load phase 200 of 200, p95 12ms | [after-r2/breaker-transitions.log](after-r2/breaker-transitions.log):2-4, [after-r2/collect-console.txt](after-r2/collect-console.txt):338, [after-r2/make-load-after-r2.txt](after-r2/make-load-after-r2.txt):241-243 |
+| Result | open→half_open, half_open→closed, closed→open; 165 short-circuited traces; load phase 200 of 200, p95 12ms | [after-r2/breaker-transitions.txt](after-r2/breaker-transitions.txt):2-4, [after-r2/collect-console.txt](after-r2/collect-console.txt):338, [after-r2/make-load-after-r2.txt](after-r2/make-load-after-r2.txt):241-243 |
 
 R2 never replaces R1 in the before/after report, which compares the before with
 R1 only. R2 is the source of the open-breaker trace and of the breaker chart
@@ -65,3 +65,5 @@ and [after-r1/rnf04-jaeger.json](after-r1/rnf04-jaeger.json).
 returns OK. `check-pii.sh` skips the files in `scripts/`, which contain the
 search patterns themselves, and ignores the 16 GiB memory size in bytes
 (`hw.memsize=17179869184`).
+
+> Note on file names: `collect-round.sh` writes the quotation-api log and the breaker transition lines as `quotation-api.log` and `breaker-transitions.log`. The repository `.gitignore` excludes `*.log`, so these four files are committed unchanged as `after-r1/` and `after-r2/` `quotation-api.txt` and `breaker-transitions.txt`. The console records (`collect-console.txt`) keep the original names.

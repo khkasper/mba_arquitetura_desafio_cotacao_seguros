@@ -111,48 +111,48 @@ else
     (($full | map(.duration_us) | p95 | if . == null then null else . / 1000 end)) as $cache_p95 |
     (($load | map(.duration_us) | p95 | if . == null then null else . / 1000 end)) as $all_p95 |
     {
-      fase: {
-        metodo: "11th root span POST /quotes, in microseconds, after checking the 10 sequential baseline requests",
-        fim_ultimo_baseline_us: $b.last_baseline_end_us,
-        inicio_carga_us: $b.load_start_us,
-        fim_carga_us: $b.load_end_us,
-        traces_no_arquivo: ($input.data | length),
-        baseline_no_arquivo: ([$reqs[] | select(.start < $b.load_start_us)] | length),
-        n_carga: ($load | length)
+      phase: {
+        method: "11th root span POST /quotes, in microseconds, after checking the 10 sequential baseline requests",
+        last_baseline_end_us: $b.last_baseline_end_us,
+        load_start_us: $b.load_start_us,
+        load_end_us: $b.load_end_us,
+        traces_in_file: ($input.data | length),
+        baseline_in_file: ([$reqs[] | select(.start < $b.load_start_us)] | length),
+        n_load: ($load | length)
       },
       rnf04: {
-        criterio_cache: "root span POST /quotes with \($attr)=all_hit, HTTP 200, no outgoing partner HTTP spans and no short-circuits",
+        cache_criterion: "root span POST /quotes with \($attr)=all_hit, HTTP 200, no outgoing partner HTTP spans and no short-circuits",
         n: $n,
-        hits_parciais_excluidos: ($partial | length),
-        sem_hit_excluidos: ($none | length),
-        all_hit_inconsistentes_excluidos: ($inconsistent | length),
-        aviso_telemetria: (
+        partial_hits_excluded: ($partial | length),
+        no_hit_excluded: ($none | length),
+        inconsistent_all_hit_excluded: ($inconsistent | length),
+        telemetry_warning: (
           if $missing > 0 then "WARNING: \($missing) load-phase root spans lack \($attr); these traces are not counted (expected for the baseline, which has no cache)"
           else "none" end),
         p95_ms: ($cache_p95 | if . == null then null else (. * 1000 | round) / 1000 end),
-        alvo_ms: 100,
-        resultado: (if $cache_p95 == null then "no data" elif $cache_p95 <= 100 then "within target" else "outside target" end),
-        aviso: (if $n < 20 then "WARNING: n=\($n) < 20; low-robustness result" else "no sample warning" end)
+        target_ms: 100,
+        result: (if $cache_p95 == null then "no data" elif $cache_p95 <= 100 then "within target" else "outside target" end),
+        warning: (if $n < 20 then "WARNING: n=\($n) < 20; low-robustness result" else "no sample warning" end)
       },
-      controle: (
+      control: (
         if $loadgen_p95_ms == null then
-          {n_traces_carga: ($load | length), p95_span_raiz_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end)}
+          {n_load_traces: ($load | length), p95_span_raiz_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end)}
         else
           (if $all_p95 == null then null else (($all_p95 - $loadgen_p95_ms) | if . < 0 then -. else . end) end) as $diff |
           ([10, ($loadgen_p95_ms * 0.10)] | max) as $tol |
           {
-            n_traces_carga: ($load | length),
+            n_load_traces: ($load | length),
             p95_loadgen_ms: $loadgen_p95_ms,
             p95_span_raiz_ms: ($all_p95 | if . == null then null else (. * 1000 | round) / 1000 end),
-            diferenca_ms: ($diff | if . == null then null else (. * 1000 | round) / 1000 end),
-            tolerancia_ms: (($tol * 1000 | round) / 1000),
-            resultado: (if ($load | length) != 200 then "WARNING: incomplete load phase"
+            difference_ms: ($diff | if . == null then null else (. * 1000 | round) / 1000 end),
+            tolerance_ms: (($tol * 1000 | round) / 1000),
+            result: (if ($load | length) != 200 then "WARNING: incomplete load phase"
                         elif $diff != null and $diff <= $tol then "control within tolerance"
                         else "WARNING: difference above tolerance" end)
           }
         end
       ),
-      aviso_coleta: (if ($load | length) != 200 then "WARNING: the load phase has \($load | length) traces; expected 200" else "none" end)
+      collection_warning: (if ($load | length) != 200 then "WARNING: the load phase has \($load | length) traces; expected 200" else "none" end)
     }
   end
 end

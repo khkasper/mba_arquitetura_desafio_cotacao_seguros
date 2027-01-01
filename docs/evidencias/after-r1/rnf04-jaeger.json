@@ -1,32 +1,32 @@
 {
-  "fase": {
-    "metodo": "11th root span POST /quotes, in microseconds, after checking the 10 sequential baseline requests",
-    "fim_ultimo_baseline_us": 1798804664804888,
-    "inicio_carga_us": 1798804664806966,
-    "fim_carga_us": 1798804665055662,
-    "traces_no_arquivo": 210,
-    "baseline_no_arquivo": 10,
-    "n_carga": 200
+  "phase": {
+    "method": "11th root span POST /quotes, in microseconds, after checking the 10 sequential baseline requests",
+    "last_baseline_end_us": 1798804664804888,
+    "load_start_us": 1798804664806966,
+    "load_end_us": 1798804665055662,
+    "traces_in_file": 210,
+    "baseline_in_file": 10,
+    "n_load": 200
   },
   "rnf04": {
-    "criterio_cache": "root span POST /quotes with cache.result=all_hit, HTTP 200, no outgoing partner HTTP spans and no short-circuits",
+    "cache_criterion": "root span POST /quotes with cache.result=all_hit, HTTP 200, no outgoing partner HTTP spans and no short-circuits",
     "n": 160,
-    "hits_parciais_excluidos": 40,
-    "sem_hit_excluidos": 0,
-    "all_hit_inconsistentes_excluidos": 0,
-    "aviso_telemetria": "none",
+    "partial_hits_excluded": 40,
+    "no_hit_excluded": 0,
+    "inconsistent_all_hit_excluded": 0,
+    "telemetry_warning": "none",
     "p95_ms": 18.967,
-    "alvo_ms": 100,
-    "resultado": "within target",
-    "aviso": "no sample warning"
+    "target_ms": 100,
+    "result": "within target",
+    "warning": "no sample warning"
   },
-  "controle": {
-    "n_traces_carga": 200,
+  "control": {
+    "n_load_traces": 200,
     "p95_loadgen_ms": 198,
     "p95_span_raiz_ms": 195.095,
-    "diferenca_ms": 2.905,
-    "tolerancia_ms": 19.8,
-    "resultado": "control within tolerance"
+    "difference_ms": 2.905,
+    "tolerance_ms": 19.8,
+    "result": "control within tolerance"
   },
-  "aviso_coleta": "none"
+  "collection_warning": "none"
 }

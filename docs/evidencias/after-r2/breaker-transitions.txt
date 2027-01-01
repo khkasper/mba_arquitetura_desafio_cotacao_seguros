@@ -1,0 +1,4 @@
+2027-01-01T11:57:44.986760018Z 2027/01/01 11:57:44 INFO breaker_transition partner=partner-flaky from=closed to=open calls_sent=47 half_open_probes=0
+2027-01-01T11:58:40.685048460Z 2027/01/01 11:58:40 INFO breaker_transition partner=partner-flaky from=open to=half_open calls_sent=47 half_open_probes=0
+2027-01-01T11:58:40.846857487Z 2027/01/01 11:58:40 INFO breaker_transition partner=partner-flaky from=half_open to=closed calls_sent=48 half_open_probes=1
+2027-01-01T11:58:46.766797028Z 2027/01/01 11:58:46 INFO breaker_transition partner=partner-flaky from=closed to=open calls_sent=51 half_open_probes=0
