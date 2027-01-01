@@ -1,3 +1,5 @@
+This file is the original assignment text from commit `cbc3c1e`. The only differences are relative links adjusted for the move into `docs/`.
+
 # Desafio: Fundamentos de Arquitetura de Solução
 
 Uma plataforma de cotação de seguro auto que funciona mal: consulta três seguradoras parceiras em série, aguarda sem timeout configurado e devolve erro inteiro quando qualquer uma falha. Tudo o que é preciso para reproduzir essa degradação já está neste repositório; nada do que a resolve está.
@@ -63,7 +65,7 @@ O que se avalia é a decisão defendida com número, não a quantidade de padrõ
 **Tecnologias obrigatórias:**
 
 - **Go 1.25** para a API e para os testes. A linguagem não muda.
-- **Docker Compose v2.20.2 ou mais recente** para o ambiente. O `docker-compose.yml` daqui é o ponto de partida. `REDIS_ADDR` aceita `host:port` com hostname RFC 1123 (`[A-Za-z0-9.-]`) ou IPv6 entre colchetes; underscores no hostname são rejeitados.
+- **Docker com Compose v2** para o ambiente. O `docker-compose.yml` daqui é o ponto de partida.
 - **Redis** como cache. Ele já sobe no compose e a API ainda não fala com ele.
 - **OpenTelemetry** para a instrumentação, com o SDK que já está inicializado em
   `internal/platform/telemetry.go`. Traces vão para o Jaeger e métricas para o Prometheus, ambos via
@@ -105,7 +107,7 @@ O que se avalia é a decisão defendida com número, não a quantidade de padrõ
 
 ### 1. Suba o ambiente
 
-Você precisa de **Docker Compose v2.20.2 ou mais recente** e de **Go 1.25** para os alvos que rodam Go direto na sua
+Você precisa de **Docker com Compose v2** e de **Go 1.25** para os alvos que rodam Go direto na sua
 máquina (`make test`, `make smoke`, `make build`, `make run`). Como `make test` e `make smoke` fazem
 parte da entrega, instale os dois. Não é preciso conta em cloud, chave de API nem qualquer gasto.
 
@@ -389,18 +391,6 @@ seção 6 do seu SAD vai ter que explicar quem olha aquilo.
 
 - **Não conta:** métrica citada na documentação que o código não emite. É a regra 1 aplicada ao código:
   o nome declarado no README do processo é procurado no repositório.
-
-Business metric names as they appear in Prometheus (plan #24; frozen in `docs/sad.md` §4.3):
-
-- `circuit_breaker_state{partner}` — recorded state: `0` closed, `1` half_open, `2` open
-- `circuit_breaker_transitions_total{partner,from,to}` — `from`/`to` in `{closed,open,half_open}`
-- `partner_requests_total{partner,outcome}` — `outcome` in `{success,error,timeout,rejected,canceled}`
-- `cache_requests_total{partner,result}` — `result` in `{hit,miss}`
-- `cache_errors_total{operation}` — `operation` in `{get,set}`
-- `quotation_responses_total{outcome}` — `outcome` in `{complete,partial,refused}`; `partial` is the degraded response. Canceled client responses stay HTTP 502 and are not counted in this counter; they are excluded from the availability SLI.
-- Partner latency reuses `http_client_request_duration_seconds` grouped by `server_address,server_port`
-
-Trace markings: internal span `resilience.quote` (`circuit_breaker.short_circuited`, `cache.result`); root span `cache.result=all_hit|partial|none`.
 
 ### 5. Testes
 

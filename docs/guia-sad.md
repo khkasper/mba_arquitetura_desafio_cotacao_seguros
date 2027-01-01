@@ -1,7 +1,9 @@
+This file is the original SAD guide text from commit `cbc3c1e`. The only differences are relative links adjusted for the move into `docs/`.
+
 # Guia das oito seções do SAD
 
 O que se espera de cada seção do `docs/sad.md` da entrega 1. Este documento é anexo do enunciado
-(`docs/enunciado.md`), e não substitui nada
+(`README.md` do starter, `docs/enunciado.md` depois que você o substituir), e não substitui nada
 que está lá: as **três regras** que valem para o documento inteiro (rastreabilidade, números em vez
 de adjetivos, e diagrama em C4 com Mermaid), os **critérios de aceite** contáveis e o **fluxo do
 avaliador** continuam no enunciado, e é contra eles que a entrega é conferida.

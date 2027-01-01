@@ -1,4 +1,4 @@
-# Evidence
+# Stage 3 evidence, run r3 (parallel aggregation on)
 
 <!-- effective-config:stage3-parallel-r3:start -->
 
@@ -11,3 +11,5 @@ quotation-api: partner_timeout=2.5s breaker_failure_threshold=3 breaker_open_dur
 ~~~
 
 <!-- effective-config:stage3-parallel-r3:end -->
+
+Loadgen time window on 2027-01-01, from [make-down-and-reproduce.txt](make-down-and-reproduce.txt): baseline phase 13:28:05 UTC to 13:28:14 UTC, load phase 13:28:14 UTC to 13:28:14 UTC. Results and method: [stage3-parallel-report.md](../stage3-parallel-report.md).

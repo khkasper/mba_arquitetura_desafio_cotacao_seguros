@@ -58,7 +58,7 @@ The log records contain partner, from, to, calls_sent and half_open_probes, and
 no personal data.
 
 Half-open admits up to 3 concurrent probes and closes on the first successful
-probe (`docs/sad.md:231`, `docs/sad.md:277-278`;
+probe (`docs/sad.md:218`, `docs/sad.md:264-265`;
 `internal/resilience/breaker.go:114`, `internal/resilience/breaker.go:156-159`;
 `cmd/quotation-api/wiring.go:20-21`, `HalfOpenSuccessThreshold: 1`). The
 half_open→closed record with `half_open_probes=1` matches this.
@@ -83,3 +83,7 @@ of the log. In R2, 5.920 s passed from half_open→closed to the next closed→o
 | after-r1/prom-breaker-*.json, after-r2/prom-breaker-*.json | Prometheus range exports with their .promql files |
 | [after-r1/breaker-transitions.txt](after-r1/breaker-transitions.txt), [after-r2/breaker-transitions.txt](after-r2/breaker-transitions.txt) | `breaker_transition` records |
 | [after-r1/open-durations.json](after-r1/open-durations.json), [after-r2/open-durations.json](after-r2/open-durations.json) | open durations from the log timestamps |
+
+## Note: the second opening and the partner-flaky burst
+
+The second closed→open record of R2 has `calls_sent=51` ([after-r2/breaker-transitions.txt](after-r2/breaker-transitions.txt):4). `calls_sent` counts the calls sent to that partner since the process started, and partner-flaky numbers each call it receives with `X-Partner-Seq` (`cmd/partner-mock/main.go:109`). R1 and R2 ran without `make down` in between, so partner-flaky kept its sequence, and `calls_sent` is aligned with `X-Partner-Seq`. The default partner-flaky profile fails on sequences 49 to 57 ([after-r2/make-smoke.txt](after-r2/make-smoke.txt):31, `docker-compose.yml:165-168`). After the half_open→closed record at `calls_sent=48`, the calls with sequences 49, 50 and 51 are the first three failures of that burst, and the third consecutive failure opens the breaker at `calls_sent=51`.

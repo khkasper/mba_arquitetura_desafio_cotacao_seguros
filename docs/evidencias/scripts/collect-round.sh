@@ -42,8 +42,15 @@ COMPOSE="${COMPOSE:-docker compose}" bash "$HERE/capture-run-evidence.sh" config
 echo "== $ROUND: quotation-api logs"
 "${COMPOSE_CMD[@]}" logs --no-color --no-log-prefix --timestamps quotation-api > "$RAW/quotation-api.log" 2>&1
 bash "$HERE/scrub-evidence.sh" "$OUT" "$RAW/quotation-api.log"
-grep 'breaker_transition' "$OUT/quotation-api.log" | sed -E 's/ trace_id=[0-9a-f]+ span_id=[0-9a-f]+//' \
-  > "$OUT/breaker-transitions.log" || true
+# grep exits 1 when there is no breaker_transition record, which is a valid
+# round; any other non-zero status is an error and stops the script.
+transition_status=0
+grep 'breaker_transition' "$OUT/quotation-api.log" > "$RAW/breaker-transitions.raw" || transition_status=$?
+if [ "$transition_status" -gt 1 ]; then
+  echo "grep failed on $OUT/quotation-api.log (exit $transition_status)" >&2
+  exit "$transition_status"
+fi
+sed -E 's/ trace_id=[0-9a-f]+ span_id=[0-9a-f]+//' "$RAW/breaker-transitions.raw" > "$OUT/breaker-transitions.log"
 echo "breaker_transition records: $(wc -l < "$OUT/breaker-transitions.log" | tr -d ' ')"
 if [ "$PHASE" = "after" ]; then
   bash "$HERE/capture-run-evidence.sh" durations "$OUT/quotation-api.log" "$OUT/open-durations.json" \

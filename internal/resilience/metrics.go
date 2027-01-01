@@ -31,7 +31,16 @@ func meter() metric.Meter {
 	return otel.Meter(meterName)
 }
 
-func ensureInstruments() {
+// instrumentSet is a snapshot of the business counters, copied while instMu is
+// held so callers never read the package variables outside the lock.
+type instrumentSet struct {
+	partnerRequests    metric.Int64Counter
+	cacheRequests      metric.Int64Counter
+	cacheErrors        metric.Int64Counter
+	breakerTransitions metric.Int64Counter
+}
+
+func ensureInstruments() instrumentSet {
 	provider := otel.GetMeterProvider()
 	instMu.Lock()
 	defer instMu.Unlock()
@@ -50,12 +59,17 @@ func ensureInstruments() {
 		cacheErrorsCounter, _ = m.Int64Counter("cache.errors")
 		breakerTransitionsCount, _ = m.Int64Counter("circuit_breaker.transitions")
 	})
+	return instrumentSet{
+		partnerRequests:    partnerRequestsCounter,
+		cacheRequests:      cacheRequestsCounter,
+		cacheErrors:        cacheErrorsCounter,
+		breakerTransitions: breakerTransitionsCount,
+	}
 }
 
 // RecordPartnerRequest increments partner_requests_total{partner,outcome}.
 func RecordPartnerRequest(partner, outcome string) {
-	ensureInstruments()
-	partnerRequestsCounter.Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments().partnerRequests.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("outcome", outcome),
 	))
@@ -63,8 +77,7 @@ func RecordPartnerRequest(partner, outcome string) {
 
 // RecordCacheRequest increments cache_requests_total{partner,result}.
 func RecordCacheRequest(partner, result string) {
-	ensureInstruments()
-	cacheRequestsCounter.Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments().cacheRequests.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("result", result),
 	))
@@ -72,16 +85,14 @@ func RecordCacheRequest(partner, result string) {
 
 // RecordCacheError increments cache_errors_total{operation}.
 func RecordCacheError(operation string) {
-	ensureInstruments()
-	cacheErrorsCounter.Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments().cacheErrors.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("operation", operation),
 	))
 }
 
 // RecordBreakerTransition increments circuit_breaker_transitions_total{partner,from,to}.
 func RecordBreakerTransition(partner string, from, to State) {
-	ensureInstruments()
-	breakerTransitionsCount.Add(context.Background(), 1, metric.WithAttributes(
+	ensureInstruments().breakerTransitions.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("partner", partner),
 		attribute.String("from", string(from)),
 		attribute.String("to", string(to)),
@@ -149,7 +160,7 @@ func BindBreakerState(group *Group) error {
 // InitSeries creates the frozen business series at boot so they exist before
 // the first request (plan #24).
 func InitSeries(partners []string) {
-	ensureInstruments()
+	instruments := ensureInstruments()
 	outcomes := []string{"success", "error", "timeout", "rejected", "canceled"}
 	results := []string{"hit", "miss"}
 	operations := []string{"get", "set"}
@@ -163,19 +174,19 @@ func InitSeries(partners []string) {
 	ctx := context.Background()
 	for _, partner := range partners {
 		for _, outcome := range outcomes {
-			partnerRequestsCounter.Add(ctx, 0, metric.WithAttributes(
+			instruments.partnerRequests.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("outcome", outcome),
 			))
 		}
 		for _, result := range results {
-			cacheRequestsCounter.Add(ctx, 0, metric.WithAttributes(
+			instruments.cacheRequests.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("result", result),
 			))
 		}
 		for _, pair := range transitions {
-			breakerTransitionsCount.Add(ctx, 0, metric.WithAttributes(
+			instruments.breakerTransitions.Add(ctx, 0, metric.WithAttributes(
 				attribute.String("partner", partner),
 				attribute.String("from", string(pair[0])),
 				attribute.String("to", string(pair[1])),
@@ -183,7 +194,7 @@ func InitSeries(partners []string) {
 		}
 	}
 	for _, operation := range operations {
-		cacheErrorsCounter.Add(ctx, 0, metric.WithAttributes(
+		instruments.cacheErrors.Add(ctx, 0, metric.WithAttributes(
 			attribute.String("operation", operation),
 		))
 	}
